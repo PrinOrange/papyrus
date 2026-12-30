@@ -502,28 +502,25 @@ pub async fn fetch_extraction_page(
     })
 }
 
-/// Sanitize and store the article HTML produced by webxtract, returning the
-/// sanitized HTML for the reader. Relative links are resolved against
-/// `base_url`; the lead image comes from the extracted content or the page
-/// metadata webxtract found.
+/// Store the article HTML produced by webxtract (already cleaned, with links
+/// resolved against the page URL) and return it for the reader. The lead image
+/// comes from the extracted content or the page metadata webxtract found.
 #[tauri::command]
 pub async fn save_extracted_fulltext(
     state: State<'_, AppState>,
     article_id: i64,
     html: String,
     image: Option<String>,
-    base_url: Option<String>,
 ) -> AppResult<String> {
-    let sanitized = sanitize::sanitize(&html, base_url.as_deref());
-    if sanitized.trim().is_empty() || sanitize::html_to_text(&sanitized).trim().is_empty() {
+    if html.trim().is_empty() || sanitize::html_to_text(&html).trim().is_empty() {
         return Err(AppError::code("noExtractableContent"));
     }
     let lead_image = image.as_deref().and_then(sanitize::http_image);
-    let image_url = sanitize::first_image(&sanitized).or(lead_image);
+    let image_url = sanitize::first_image(&html).or(lead_image);
 
     let conn = state.db.lock().await;
-    db::set_extracted_html(&conn, article_id, &sanitized, image_url.as_deref())?;
-    Ok(sanitized)
+    db::set_extracted_html(&conn, article_id, &html, image_url.as_deref())?;
+    Ok(html)
 }
 
 // ─────────────────────────── image download ───────────────────────────
