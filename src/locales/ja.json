@@ -212,6 +212,7 @@
     "translateEngine": "エンジン",
     "translateEngineLlm": "AI モデル",
     "lightboxClose": "閉じる",
+    "lightboxRotate": "右に回転",
     "lightboxPrev": "前の画像",
     "lightboxNext": "次の画像",
     "lightboxHint": "スクロールでズーム · ドラッグで移動"

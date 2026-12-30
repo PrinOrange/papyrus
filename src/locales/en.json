@@ -212,6 +212,7 @@
     "translateEngine": "Engine",
     "translateEngineLlm": "AI model",
     "lightboxClose": "Close",
+    "lightboxRotate": "Rotate right",
     "lightboxPrev": "Previous image",
     "lightboxNext": "Next image",
     "lightboxHint": "Scroll to zoom · Drag to pan"

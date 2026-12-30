@@ -2142,8 +2142,8 @@ button { font-family: inherit; }
   border-radius: 6px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   user-select: none;
-  /* Zoom/pan transform math anchors on the image's top-left. */
-  transform-origin: 0 0;
+  /* Zoom/pan/rotation transform math anchors on the image centre. */
+  transform-origin: 50% 50%;
   /* Keep touch/pen drags ours instead of the page scrolling/zooming. */
   touch-action: none;
   will-change: transform;
@@ -2163,6 +2163,7 @@ button { font-family: inherit; }
 }
 .lightbox-btn:hover { background: rgba(255, 255, 255, 0.24); }
 .lightbox-close { top: 18px; right: 18px; width: 40px; height: 40px; }
+.lightbox-rotate { top: 18px; right: 68px; width: 40px; height: 40px; }
 .lightbox-prev,
 .lightbox-next { top: 50%; transform: translateY(-50%); width: 46px; height: 46px; }
 .lightbox-prev { left: 18px; }

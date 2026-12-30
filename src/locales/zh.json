@@ -212,6 +212,7 @@
     "translateEngine": "引擎",
     "translateEngineLlm": "AI 模型",
     "lightboxClose": "关闭",
+    "lightboxRotate": "向右旋转",
     "lightboxPrev": "上一张",
     "lightboxNext": "下一张",
     "lightboxHint": "滚动缩放 · 拖拽平移"

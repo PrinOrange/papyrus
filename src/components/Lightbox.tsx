@@ -32,10 +32,10 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  // The current zoom/pan transform. Kept in a ref and applied straight to the
-  // <img> style — wheel events fire far faster than React can re-render, so
-  // state would lag the pointer. Only a change of shown image (below) resets it.
-  const view = useRef({ scale: 1, tx: 0, ty: 0 });
+  // The current zoom/pan/rotation transform. Kept in a ref and applied straight
+  // to the <img> style — wheel events fire far faster than React can re-render,
+  // so state would lag the pointer. Only a change of shown image (below) resets it.
+  const view = useRef({ scale: 1, tx: 0, ty: 0, rot: 0 });
   const drag = useRef<{
     startX: number;
     startY: number;
@@ -46,11 +46,32 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
   // to the image by pointer capture) can't bubble up and close the lightbox.
   const justDragged = useRef(false);
 
+  // A 90°/270° rotation swaps the image's visual width and height, so the CSS
+  // max-width/max-height fit box (derived from the unrotated layout box) is
+  // swapped too — otherwise a wide image turned upright overflows the viewport.
+  const fitRotation = (rot: number) => {
+    const el = imgRef.current;
+    if (!el) return;
+    if (rot % 180 === 0) {
+      el.style.maxWidth = "";
+      el.style.maxHeight = "";
+      return;
+    }
+    const root = rootRef.current;
+    if (!root) return;
+    const pad = 40; // .lightbox padding
+    const availW = Math.max(0, root.clientWidth - pad * 2);
+    const availH = Math.max(0, root.clientHeight - pad * 2);
+    el.style.maxWidth = `${availH}px`;
+    el.style.maxHeight = `${availW}px`;
+  };
+
   // Return to the fit view. Called when the shown image changes, so the next
   // image never renders (even for a frame) at the previous one's zoom level.
   const resetView = () => {
-    view.current = { scale: 1, tx: 0, ty: 0 };
+    view.current = { scale: 1, tx: 0, ty: 0, rot: 0 };
     drag.current = null;
+    fitRotation(0);
     const el = imgRef.current;
     if (el) {
       el.style.transform = "";
@@ -77,19 +98,28 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, prev, next]);
 
-  const applyView = (next: { scale: number; tx: number; ty: number }) => {
+  const applyView = (next: { scale: number; tx: number; ty: number; rot: number }) => {
     view.current = next;
     const el = imgRef.current;
     if (el) {
-      el.style.transform = `translate3d(${next.tx}px, ${next.ty}px, 0) scale(${next.scale})`;
+      el.style.transform = `translate3d(${next.tx}px, ${next.ty}px, 0) rotate(${next.rot}deg) scale(${next.scale})`;
       el.style.cursor = "grab";
     }
   };
 
-  // Zoom to `s1` while keeping the point under (x, y) stationary. With
-  // `transform-origin: 0 0`, an element point at screen offset
-  // (x - rect.left, y - rect.top) from the image's box must keep that offset
-  // under the cursor, so the translation is moved by (1 - ratio) × it.
+  // Rotate the image 90° clockwise. The fit box is swapped for odd quarter
+  // turns so the rotated image stays inside the viewport; zoom/pan are kept.
+  const rotateRight = () => {
+    const rot = (view.current.rot + 90) % 360;
+    fitRotation(rot);
+    applyView({ ...view.current, rot });
+  };
+
+  // Zoom to `s1` while keeping the point under (x, y) stationary. The transform
+  // origin is the image centre: scale/rotation about the centre leave it in
+  // place, so the untransformed centre C is the rect centre minus the current
+  // translation T (true at any rotation). Keeping the cursor anchored means
+  // T' = ratio·T + (1 − ratio)·(X − C).
   const zoomAt = (s1: number, x: number, y: number) => {
     const img = imgRef.current;
     if (!img) return;
@@ -98,10 +128,13 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
     const ratio = target / v.scale;
     if (ratio === 1) return;
     const rect = img.getBoundingClientRect();
+    const cx = (rect.left + rect.right) / 2 - v.tx;
+    const cy = (rect.top + rect.bottom) / 2 - v.ty;
     applyView({
+      ...v,
       scale: target,
-      tx: v.tx + (1 - ratio) * (x - rect.left),
-      ty: v.ty + (1 - ratio) * (y - rect.top),
+      tx: ratio * v.tx + (1 - ratio) * (x - cx),
+      ty: ratio * v.ty + (1 - ratio) * (y - cy),
     });
   };
 
@@ -131,6 +164,13 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
   useEffect(() => {
     resetView();
   }, [i]);
+
+  // Keep a rotated image fitted when the window is resized.
+  useEffect(() => {
+    const onResize = () => fitRotation(view.current.rot);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // Dragging pans the image — freely, to any position, at any zoom level.
   const onPointerDown = (e: React.PointerEvent<HTMLImageElement>) => {
@@ -201,6 +241,19 @@ export default function Lightbox({ srcs, index, onClose }: Props) {
         onClick={onClose}
       >
         <Icon name="x" size={20} />
+      </button>
+
+      <button
+        className="lightbox-btn lightbox-rotate"
+        type="button"
+        aria-label={t("reader.lightboxRotate")}
+        title={t("reader.lightboxRotate")}
+        onClick={(e) => {
+          stop(e);
+          rotateRight();
+        }}
+      >
+        <Icon name="rotate-cw" size={18} />
       </button>
 
       {many && (
