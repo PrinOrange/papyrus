@@ -1456,6 +1456,11 @@ function StorageGroup({ onToast }: { onToast: (m: string) => void }) {
           }}
         />
       </Row>
+      <SettingFlag
+        settingKey="retention_include_tagged"
+        label={t("settings.advanced.retentionIncludeTagged")}
+        desc={t("settings.advanced.retentionIncludeTaggedDesc")}
+      />
       <Row
         label={t("settings.advanced.cleanupNow")}
         desc={t("settings.advanced.cleanupNowDesc")}

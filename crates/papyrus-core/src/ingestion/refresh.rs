@@ -268,7 +268,8 @@ pub async fn refresh_core(
             let now = chrono::Utc::now().timestamp();
             let last_run = db::setting_parsed::<i64>(&conn, "retention_last_run", 0);
             if now - last_run >= 86_400 {
-                match db::cleanup_old_articles(&conn, days) {
+                let include_tagged = db::retention_includes_tagged(&conn);
+                match db::cleanup_old_articles(&conn, days, include_tagged) {
                     Ok(removed) => {
                         if removed > 0 {
                             log::info!("retention: removed {removed} old articles");

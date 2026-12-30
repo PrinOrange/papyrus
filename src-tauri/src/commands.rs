@@ -1258,13 +1258,15 @@ pub async fn storage_stats(state: State<'_, AppState>) -> AppResult<StorageStats
     })
 }
 
-/// Delete read articles older than `days` (starred / read-later are kept).
+/// Delete read articles older than `days` (starred, read-later, highlighted
+/// and — unless `retention_include_tagged` is on — tagged articles are kept).
 #[tauri::command]
 pub async fn cleanup_articles(app: AppHandle, days: i64) -> AppResult<usize> {
     let n = {
         let state = app.state::<AppState>();
         let conn = state.db.lock().await;
-        db::cleanup_old_articles(&conn, days)?
+        let include_tagged = db::retention_includes_tagged(&conn);
+        db::cleanup_old_articles(&conn, days, include_tagged)?
     };
     let _ = app.emit("feeds-updated", 0);
     Ok(n)

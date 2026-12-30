@@ -2283,7 +2283,11 @@ pub fn storage_stats(conn: &Connection) -> AppResult<(i64, i64, i64)> {
 /// almost a day newer than it is and same-day articles escape the cutoff.
 /// Wrapping every side in `datetime()` parses both formats to the canonical
 /// representation, so the comparison reflects the real instant.
-pub fn cleanup_old_articles(conn: &Connection, days: i64) -> AppResult<usize> {
+pub fn cleanup_old_articles(
+    conn: &Connection,
+    days: i64,
+    include_tagged: bool,
+) -> AppResult<usize> {
     // A retention window must be a positive number of days. A non-positive
     // value is meaningless and dangerous: `days = 0` builds the modifier
     // `'-0 days'`, so the cutoff `datetime('now', '-0 days')` collapses to
@@ -2305,11 +2309,24 @@ pub fn cleanup_old_articles(conn: &Connection, days: i64) -> AppResult<usize> {
     // highlighted-but-read article would silently destroy that hand-made
     // annotation layer (feature F7). Exempt any article with highlights.
     //
+    // Tagged articles are exempt too unless the user opted in with the
+    // `retention_include_tagged` setting: a tag is a deliberate label, so it
+    // protects the article by default rather than letting cleanup silently
+    // discard it.
+    //
     // The purge condition — shared verbatim by the tombstone INSERT and the
     // DELETE so the two select exactly the same rows.
-    const PURGE_WHERE: &str = "is_starred = 0 AND read_later = 0 AND is_read = 1
+    let tagged_clause = if include_tagged {
+        ""
+    } else {
+        "AND NOT EXISTS (SELECT 1 FROM article_tags WHERE article_id = articles.id)"
+    };
+    let purge_where = format!(
+        "is_starred = 0 AND read_later = 0 AND is_read = 1
            AND NOT EXISTS (SELECT 1 FROM highlights WHERE article_id = articles.id)
-           AND datetime(COALESCE(published_at, fetched_at)) < datetime('now', ?1)";
+           {tagged_clause}
+           AND datetime(COALESCE(published_at, fetched_at)) < datetime('now', ?1)"
+    );
     let modifier = format!("-{days} days");
 
     // Tombstone every row about to be purged *before* deleting it, in one
@@ -2320,16 +2337,26 @@ pub fn cleanup_old_articles(conn: &Connection, days: i64) -> AppResult<usize> {
     tx.execute(
         &format!(
             "INSERT OR IGNORE INTO article_tombstones(feed_id, guid)
-             SELECT feed_id, guid FROM articles WHERE {PURGE_WHERE}"
+             SELECT feed_id, guid FROM articles WHERE {purge_where}"
         ),
         params![modifier],
     )?;
     let removed = tx.execute(
-        &format!("DELETE FROM articles WHERE {PURGE_WHERE}"),
+        &format!("DELETE FROM articles WHERE {purge_where}"),
         params![modifier],
     )?;
     tx.commit()?;
     Ok(removed)
+}
+
+/// Whether retention is configured to also purge tagged articles (the
+/// `retention_include_tagged` setting). Absent/unset = false: tags protect
+/// articles from cleanup, matching starred and read-later.
+pub fn retention_includes_tagged(conn: &Connection) -> bool {
+    get_setting(conn, "retention_include_tagged")
+        .ok()
+        .flatten()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
 /// Reclaim free pages — must run outside any transaction.
@@ -3735,7 +3762,7 @@ mod tests {
         let recent = chrono::Utc::now() - chrono::Duration::days(1);
         insert_read_article_published(&conn, feed_id, "recent", &recent.to_rfc3339());
 
-        let removed = cleanup_old_articles(&conn, 30).unwrap();
+        let removed = cleanup_old_articles(&conn, 30, false).unwrap();
         assert_eq!(removed, 1, "exactly the past-cutoff article should go");
 
         let surviving: Vec<String> = conn
@@ -3762,7 +3789,7 @@ mod tests {
         conn.execute("UPDATE articles SET read_later = 1 WHERE guid = 'later'", [])
             .unwrap();
 
-        cleanup_old_articles(&conn, 30).unwrap();
+        cleanup_old_articles(&conn, 30, false).unwrap();
         let kept: i64 = conn
             .query_row(
                 "SELECT count(*) FROM articles WHERE guid IN ('starred','later')",
@@ -3798,7 +3825,7 @@ mod tests {
         )
         .unwrap();
 
-        let removed = cleanup_old_articles(&conn, 30).unwrap();
+        let removed = cleanup_old_articles(&conn, 30, false).unwrap();
         assert_eq!(removed, 1, "only the unhighlighted read article is purged");
 
         let surviving: Vec<String> = conn
@@ -3830,8 +3857,8 @@ mod tests {
         let now = chrono::Utc::now().to_rfc3339();
         insert_read_article_published(&conn, feed_id, "fresh", &now);
 
-        assert_eq!(cleanup_old_articles(&conn, 0).unwrap(), 0, "0 days deletes nothing");
-        assert_eq!(cleanup_old_articles(&conn, -30).unwrap(), 0, "negative days deletes nothing");
+        assert_eq!(cleanup_old_articles(&conn, 0, false).unwrap(), 0, "0 days deletes nothing");
+        assert_eq!(cleanup_old_articles(&conn, -30, false).unwrap(), 0, "negative days deletes nothing");
 
         let kept: i64 = conn
             .query_row(
@@ -3841,6 +3868,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, 1, "the fresh article survives a non-positive window");
+    }
+
+    #[test]
+    fn cleanup_keeps_tagged_articles_unless_opted_in() {
+        // Tagging an article is a deliberate keep signal, so retention leaves
+        // it alone by default; only `include_tagged = true` lets it be purged.
+        let (conn, _fixture) = test_db();
+        let feed_id: i64 = conn
+            .query_row("SELECT id FROM feeds", [], |r| r.get(0))
+            .unwrap();
+        let old = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339();
+        insert_read_article_published(&conn, feed_id, "tagged", &old);
+        insert_read_article_published(&conn, feed_id, "untagged", &old);
+        let tagged_id: i64 = conn
+            .query_row("SELECT id FROM articles WHERE guid = 'tagged'", [], |r| r.get(0))
+            .unwrap();
+        let tag_id = create_tag(&conn, "Keep").unwrap();
+        set_article_tag(&conn, tagged_id, tag_id, true).unwrap();
+
+        let removed = cleanup_old_articles(&conn, 30, false).unwrap();
+        assert_eq!(removed, 1, "only the untagged article is purged");
+        assert_eq!(guid_count(&conn, feed_id, "tagged"), 1, "tagged article kept");
+        assert_eq!(guid_count(&conn, feed_id, "untagged"), 0);
+
+        let removed = cleanup_old_articles(&conn, 30, true).unwrap();
+        assert_eq!(removed, 1, "opting in purges the tagged article");
+        assert_eq!(guid_count(&conn, feed_id, "tagged"), 0);
+    }
+
+    #[test]
+    fn retention_includes_tagged_setting_parses() {
+        let (conn, _fixture) = test_db();
+        assert!(!retention_includes_tagged(&conn), "default keeps tagged");
+        set_setting(&conn, "retention_include_tagged", "1").unwrap();
+        assert!(retention_includes_tagged(&conn));
+        set_setting(&conn, "retention_include_tagged", "0").unwrap();
+        assert!(!retention_includes_tagged(&conn));
     }
 
     /// Count `articles` rows carrying a given `(feed_id, guid)` — 0 or 1 given
@@ -3872,7 +3936,7 @@ mod tests {
         let old = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339();
         insert_read_article_published(&conn, feed_id, "archived", &old);
 
-        assert_eq!(cleanup_old_articles(&conn, 30).unwrap(), 1);
+        assert_eq!(cleanup_old_articles(&conn, 30, false).unwrap(), 1);
         assert_eq!(guid_count(&conn, feed_id, "archived"), 0, "purged by retention");
 
         // The next refresh re-fetches the still-in-feed item. dedup is off (the
@@ -3923,7 +3987,7 @@ mod tests {
 
         let old = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339();
         insert_read_article_published(&conn, feed_a, "shared", &old);
-        assert_eq!(cleanup_old_articles(&conn, 30).unwrap(), 1);
+        assert_eq!(cleanup_old_articles(&conn, 30, false).unwrap(), 1);
 
         let a = NewArticle {
             guid: "shared".into(),
