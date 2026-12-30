@@ -3320,7 +3320,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "papr"
+name = "papyrus"
 version = "0.16.1"
 dependencies = [
  "ammonia",

@@ -6,8 +6,14 @@ use crate::models::*;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 use rusqlite_migration::{Migrations, M};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+/// The application identifier and database filename used by the upstream Papr
+/// app. Kept only so the first launch of Papyrus can adopt an existing Papr
+/// database; nothing writes to the legacy location.
+pub const LEGACY_APP_IDENTIFIER: &str = "com.thomas.papr";
+pub const LEGACY_DB_FILE: &str = "papr.db";
 
 /// Append-only schema migrations. Never edit a shipped migration — add a new one.
 /// How many leading characters of an article's `body_text` form the list
@@ -308,7 +314,7 @@ static MIGRATIONS: LazyLock<Migrations> = LazyLock::new(|| {
     ])
 });
 
-/// Register Papr's custom SQL scalar functions on a freshly opened connection.
+/// Register Papyrus's custom SQL scalar functions on a freshly opened connection.
 ///
 /// SQLite's built-in `LOWER()` only case-folds ASCII (it has no Unicode
 /// awareness without the ICU extension, which the bundled build omits). Rust's
@@ -331,6 +337,40 @@ fn register_functions(conn: &Connection) -> AppResult<()> {
         },
     )?;
     Ok(())
+}
+
+/// One-time migration from Papr: when `dest` does not exist yet but a legacy
+/// Papr database exists in `legacy_dir`, copy it — plus its WAL/SHM sidecars
+/// if present — to `dest`. Returns `true` if a database was copied.
+///
+/// Must run before any connection is opened on `dest`. The legacy files are
+/// left untouched as a backup; later launches find `dest` already present and
+/// return `false`, so a migrated database is never overwritten.
+pub fn migrate_legacy_db(legacy_dir: &Path, dest: &Path) -> std::io::Result<bool> {
+    if dest.exists() {
+        return Ok(false);
+    }
+    let legacy = legacy_dir.join(LEGACY_DB_FILE);
+    if !legacy.is_file() {
+        return Ok(false);
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(&legacy, dest)?;
+    for suffix in ["-wal", "-shm"] {
+        let src = append_suffix(&legacy, suffix);
+        if src.is_file() {
+            std::fs::copy(&src, append_suffix(dest, suffix))?;
+        }
+    }
+    Ok(true)
+}
+
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
 }
 
 /// Open the writer connection: run migrations and set the write-side pragmas.
@@ -752,7 +792,7 @@ pub fn delete_feed(conn: &Connection, id: i64) -> AppResult<()> {
 /// sources are excluded: OPML is an RSS-subscription interchange format, and a
 /// newsletter's `feed_url` is a synthetic `imap://user@host:port/folder`
 /// string — exporting it would emit an `<outline xmlUrl="imap://…">` that any
-/// reader (Papr's own `import_opml` included) would treat as an RSS feed and
+/// reader (Papyrus's own `import_opml` included) would treat as an RSS feed and
 /// then fail to HTTP-fetch forever, with the IMAP credentials not even carried.
 pub fn feeds_for_export(conn: &Connection) -> AppResult<Vec<(String, String, Option<String>)>> {
     let mut stmt = conn.prepare(
@@ -2523,9 +2563,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_papr_database_is_migrated_once_with_sidecars() {
+        let base = std::env::temp_dir().join(format!(
+            "papyrus-legacy-migration-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let legacy_dir = base.join(LEGACY_APP_IDENTIFIER);
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        std::fs::write(legacy_dir.join(LEGACY_DB_FILE), b"legacy-db").unwrap();
+        std::fs::write(legacy_dir.join("papr.db-wal"), b"wal").unwrap();
+        std::fs::write(legacy_dir.join("papr.db-shm"), b"shm").unwrap();
+
+        let dest = base.join("com.prinorange.papyrus").join("papyrus.db");
+        assert!(migrate_legacy_db(&legacy_dir, &dest).unwrap());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"legacy-db");
+        assert_eq!(std::fs::read(append_suffix(&dest, "-wal")).unwrap(), b"wal");
+        assert_eq!(std::fs::read(append_suffix(&dest, "-shm")).unwrap(), b"shm");
+        // The legacy files stay in place as a backup.
+        assert!(legacy_dir.join(LEGACY_DB_FILE).is_file());
+
+        // A second run must not overwrite the live database with the backup.
+        std::fs::write(&dest, b"current-db").unwrap();
+        assert!(!migrate_legacy_db(&legacy_dir, &dest).unwrap());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"current-db");
+
+        // No legacy database → nothing to do, no file created.
+        let empty_dest = base.join("fresh").join("papyrus.db");
+        assert!(!migrate_legacy_db(&base.join("missing"), &empty_dest).unwrap());
+        assert!(!empty_dest.exists());
+
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn startup_migrations_preserve_existing_databases() {
         for version in [0, 19, 20, 21, 22] {
-            let path = std::env::temp_dir().join(format!("papr-migrations-{}-{}-{}.db",
+            let path = std::env::temp_dir().join(format!("papyrus-migrations-{}-{}-{}.db",
                 std::process::id(), version,
                 std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
             let mut conn = Connection::open(&path).unwrap();

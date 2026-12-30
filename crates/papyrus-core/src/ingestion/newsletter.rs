@@ -1,7 +1,7 @@
 //! Email newsletter ingestion (feature F5, Part B).
 //!
 //! Competitors offer a hosted "dedicated address" for newsletters; that needs
-//! a mail server Papr — being local-first — does not run. The local-first
+//! a mail server Papyrus — being local-first — does not run. The local-first
 //! equivalent is to **poll an IMAP mailbox** the user already owns (a Gmail
 //! label, a Fastmail folder, …) and turn each message into an article.
 //!
@@ -136,6 +136,8 @@ pub fn email_to_article(raw: &[u8]) -> Option<ParsedEmail> {
         });
 
     // ── GUID: Message-ID is globally unique; hash the body if missing. ──
+    // Keep the historical `papr-` prefix: it is a persisted dedup key, and
+    // changing it would re-insert every synced newsletter on migrated DBs.
     let guid = msg
         .message_id()
         .map(|s| s.to_string())

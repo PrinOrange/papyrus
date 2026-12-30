@@ -28,7 +28,7 @@ pub struct ParsedFeed {
 /// `map_entry` can recognise "no stable id" and key off title + publish date.
 /// The control chars can't appear in a real feed id, so there's no collision
 /// with a legitimate guid.
-const NO_STABLE_ID: &str = "\u{1}papr:no-stable-id\u{1}";
+const NO_STABLE_ID: &str = "\u{1}papyrus:no-stable-id\u{1}";
 
 /// Parse raw feed bytes. `base_url` is the feed URL, used to resolve relatives.
 pub fn parse_feed(bytes: &[u8], base_url: &str) -> AppResult<ParsedFeed> {

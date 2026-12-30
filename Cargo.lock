@@ -3444,7 +3444,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "papr"
+name = "papyrus"
 version = "0.16.1"
 dependencies = [
  "ammonia",
@@ -3464,7 +3464,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-web-kit",
  "opml",
- "papr-core",
+ "papyrus-core",
  "reqwest 0.12.28",
  "rusqlite",
  "rusqlite_migration",
@@ -3488,12 +3488,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "papr-cli"
+name = "papyrus-cli"
 version = "0.16.1"
 dependencies = [
  "chrono",
  "clap",
- "papr-core",
+ "papyrus-core",
  "reqwest 0.12.28",
  "rusqlite",
  "serde_json",
@@ -3502,7 +3502,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "papr-core"
+name = "papyrus-core"
 version = "0.16.1"
 dependencies = [
  "ammonia",

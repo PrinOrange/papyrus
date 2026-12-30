@@ -736,20 +736,20 @@ mod tests {
     /// provider with:
     ///
     /// ```text
-    /// PAPR_TEST_AI_KEY=sk-… PAPR_TEST_AI_MODEL=deepseek-flash \
-    ///   PAPR_TEST_AI_BASE_URL=https://example.invalid/v1 \
-    ///   PAPR_TEST_AI_PROVIDER=deepseek \
-    ///   cargo test -p papr-core --lib -- --ignored test_connection_live
+    /// PAPYRUS_TEST_AI_KEY=sk-… PAPYRUS_TEST_AI_MODEL=deepseek-flash \
+    ///   PAPYRUS_TEST_AI_BASE_URL=https://example.invalid/v1 \
+    ///   PAPYRUS_TEST_AI_PROVIDER=deepseek \
+    ///   cargo test -p papyrus-core --lib -- --ignored test_connection_live
     /// ```
     #[tokio::test]
-    #[ignore = "needs a real provider: set PAPR_TEST_AI_KEY (MODEL / BASE_URL / PROVIDER optional)"]
+    #[ignore = "needs a real provider: set PAPYRUS_TEST_AI_KEY (MODEL / BASE_URL / PROVIDER optional)"]
     async fn test_connection_live_reports_what_it_saw() {
-        let key = std::env::var("PAPR_TEST_AI_KEY").expect("PAPR_TEST_AI_KEY");
+        let key = std::env::var("PAPYRUS_TEST_AI_KEY").expect("PAPYRUS_TEST_AI_KEY");
         let cfg = super::AiConfig::new(
-            std::env::var("PAPR_TEST_AI_PROVIDER").ok(),
+            std::env::var("PAPYRUS_TEST_AI_PROVIDER").ok(),
             Some(key),
-            std::env::var("PAPR_TEST_AI_MODEL").ok(),
-            std::env::var("PAPR_TEST_AI_BASE_URL").ok(),
+            std::env::var("PAPYRUS_TEST_AI_MODEL").ok(),
+            std::env::var("PAPYRUS_TEST_AI_BASE_URL").ok(),
         )
         .expect("config from env");
         let client = reqwest::Client::builder().build().expect("http client");

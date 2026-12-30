@@ -511,7 +511,7 @@ pub async fn sync_now(db: &Db, http: &Client) -> AppResult<usize> {
     }
 
     // 3 ── reconcile read/starred state, treating the server as the source of
-    // truth. Papr polls each subscribed feed's raw RSS independently and marks
+    // truth. Papyrus polls each subscribed feed's raw RSS independently and marks
     // every fetched item unread, so the local unread counts drift far above the
     // server's. Rather than pull the (unbounded) full history, fetch just the
     // server's *unread* and *starred* sets — both small — then mark every other

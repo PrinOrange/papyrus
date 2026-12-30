@@ -1,19 +1,19 @@
-//! Papr — a local-first RSS reader. Tauri application entry point: opens the
+//! Papyrus — a local-first RSS reader. Tauri application entry point: opens the
 //! database, wires shared state, installs the macOS tray, and starts the
 //! background refresh scheduler.
 
 // The data layer, ingestion building blocks, sanitization and OPML now live in
-// `papr-core` (shared with the agent CLI). Re-export them under their original
+// `papyrus-core` (shared with the agent CLI). Re-export them under their original
 // crate paths so the rest of the app keeps referring to `crate::db`,
 // `crate::ingestion`, etc. unchanged.
-pub use papr_core::{ai, db, error, extraction, ingestion, models, opml, sanitize, sync};
+pub use papyrus_core::{ai, db, error, extraction, ingestion, models, opml, sanitize, sync};
 
 mod backing;
 mod commands;
 mod notify;
 mod page_view;
 // The tauri-coupled refresh scheduler (progress channels, AppHandle) — built on
-// top of `papr_core::ingestion`. Was `ingestion::scheduler` before the split.
+// top of `papyrus_core::ingestion`. Was `ingestion::scheduler` before the split.
 mod scheduler;
 mod state;
 mod translate;
@@ -25,8 +25,8 @@ use std::fs;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-/// Handle every URL delivered through the `papr://` deep-link scheme. A
-/// `papr://subscribe?url=…` link focuses the main window and emits a
+/// Handle every URL delivered through the `papyrus://` deep-link scheme. A
+/// `papyrus://subscribe?url=…` link focuses the main window and emits a
 /// `deep-link-subscribe` event the frontend listens for to open the
 /// Add-feed dialog prefilled with the feed URL. Unrecognised links are
 /// ignored. Pure parsing lives in [`discovery::parse_deep_link`].
@@ -85,7 +85,13 @@ pub fn run() {
             let opened = (|| -> Result<_, Box<dyn std::error::Error>> {
                 let data_dir = app.path().app_data_dir()?;
                 fs::create_dir_all(&data_dir)?;
-                let db_path = data_dir.join("papr.db");
+                let db_path = data_dir.join("papyrus.db");
+                // First launch after the Papr → Papyrus rename: adopt an
+                // existing Papr database at the sibling legacy identifier dir.
+                // A no-op once papyrus.db exists.
+                if let Some(base) = data_dir.parent() {
+                    db::migrate_legacy_db(&base.join(db::LEGACY_APP_IDENTIFIER), &db_path)?;
+                }
                 let conn = db::open(&db_path)?;
                 let readers = (0..READ_POOL_SIZE)
                     .map(|_| db::open_reader(&db_path))
@@ -97,8 +103,8 @@ pub fn run() {
                 Err(error) => {
                     let handle = app.handle().clone();
                     let mut dialog = app.dialog()
-                        .message(format!("Papr could not open its database. Your data has not been reset. If you used a newer build, install a compatible version.\n\n{error}"))
-                        .title("Papr — Unable to start")
+                        .message(format!("Papyrus could not open its database. Your data has not been reset. If you used a newer build, install a compatible version.\n\n{error}"))
+                        .title("Papyrus — Unable to start")
                         .kind(MessageDialogKind::Error);
                     #[cfg(desktop)]
                     if let Some(window) = app.get_webview_window("main") {
@@ -130,7 +136,7 @@ pub fn run() {
 
             app.manage(AppState::new(conn, readers, http));
 
-            // ── papr:// deep links (feature F6) ───────────────────────
+            // ── papyrus:// deep links (feature F6) ───────────────────────
             // Registered after `app.manage` so the handler can always reach
             // `AppState` to buffer a cold-start link. Links opened while the
             // app is already running arrive here directly; a cold-start link
@@ -144,10 +150,10 @@ pub fn run() {
                     handle_deep_links(&handle, &urls);
                 });
                 // On Linux/Windows dev builds, register the scheme at runtime
-                // so `papr://` resolves without a full bundle install.
+                // so `papyrus://` resolves without a full bundle install.
                 #[cfg(any(windows, target_os = "linux"))]
                 {
-                    let _ = app.deep_link().register("papr");
+                    let _ = app.deep_link().register("papyrus");
                 }
             }
 
@@ -324,5 +330,5 @@ pub fn run() {
             page_view::close_page_view,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Papr");
+        .expect("error while running Papyrus");
 }

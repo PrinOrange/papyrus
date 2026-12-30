@@ -132,7 +132,7 @@ export default function SettingsDialog({
           ))}
           <div className="settings-nav-spacer" />
           <div className="settings-version">
-            Papr{version && ` ${version}`}
+            Papyrus{version && ` ${version}`}
           </div>
         </div>
 
@@ -2330,9 +2330,9 @@ function AboutSection() {
   return (
     <div className="s-about">
       <div className="mark">
-        <Icon name="papr" size={34} color="#fff" />
+        <Icon name="papyrus" size={34} color="#fff" />
       </div>
-      <h1 className="app-name">Papr</h1>
+      <h1 className="app-name">Papyrus</h1>
       <p className="tagline">{t("settings.about.tagline")}</p>
       <div className="version">
         Version{version && ` ${version}`}

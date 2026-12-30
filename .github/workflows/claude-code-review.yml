@@ -27,7 +27,7 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            Review this pull request for the papr RSS reader (Tauri 2 + React 19 + TypeScript + Rust).
+            Review this pull request for the papyrus RSS reader (Tauri 2 + React 19 + TypeScript + Rust).
 
             Focus on:
             - Correctness bugs and obvious logic errors
