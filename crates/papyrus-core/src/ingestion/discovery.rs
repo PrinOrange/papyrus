@@ -5,7 +5,7 @@
 //! * [`search_directory`] — case-insensitive matching against a bundled
 //!   curated directory of well-known feeds (embedded with `include_str!`).
 //! * [`parse_deep_link`] — parsing a `papyrus://subscribe?url=<encoded>` deep
-//!   link handed over by the browser extension.
+//!   link.
 //!
 //! Both are deliberately side-effect-free so they can be unit-tested without
 //! the filesystem or the network. The live page-scrape half of discovery
