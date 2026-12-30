@@ -25,8 +25,10 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. tell Vite to ignore the Rust side of the workspace. `target/` in
+      // particular holds the DLLs cargo rewrites during `tauri dev`; watching
+      // it crashes the dev server on Windows (EBUSY on papyrus_lib.dll).
+      ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**"],
     },
   },
 }));
