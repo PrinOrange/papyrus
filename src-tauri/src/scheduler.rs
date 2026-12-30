@@ -50,8 +50,7 @@ pub async fn refresh_all(
         }
     };
 
-    let client = state.http();
-    let summary = refresh::refresh_core(&state.db, &client, scope, |event| {
+    let summary = refresh::refresh_core(&state.db, scope, |event| {
         if let Some(p) = &progress {
             let _ = p.send(event);
         }
@@ -72,6 +71,7 @@ pub async fn refresh_all(
     // Reconcile read/starred state with the sync server, if one is connected.
     // A sync mutates article state and may add feeds, so emit `feeds-updated`
     // again afterwards — the first emit fired before the sync touched the DB.
+    let client = state.http();
     match sync::run_if_connected(&state.db, &client).await {
         Ok(true) => {
             let _ = app.emit("feeds-updated", 0);

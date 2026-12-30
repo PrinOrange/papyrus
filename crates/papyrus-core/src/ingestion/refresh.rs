@@ -89,6 +89,10 @@ enum Outcome {
         parsed: parse::ParsedFeed,
         etag: Option<String>,
         last_modified: Option<String>,
+        /// Final URL after any redirects (also the base for relative links).
+        final_url: String,
+        /// New canonical URL when the chain included a 301/308 redirect.
+        permanent_url: Option<String>,
     },
     Failed(String),
 }
@@ -105,11 +109,15 @@ async fn fetch_one(
             bytes,
             etag,
             last_modified,
-        }) => match parse::parse_feed(&bytes, url) {
+            final_url,
+            permanent_url,
+        }) => match parse::parse_feed(&bytes, &final_url) {
             Ok(parsed) => Outcome::Updated {
                 parsed,
                 etag,
                 last_modified,
+                final_url,
+                permanent_url,
             },
             Err(e) => Outcome::Failed(e.to_string()),
         },
@@ -123,15 +131,13 @@ async fn fetch_one(
 ///
 /// UI-free and side-effect-light: it performs no cross-process locking (callers
 /// serialize), no desktop notifications and no FreshRSS sync. `db` is the
-/// writer connection behind an async mutex; `client` is a shared HTTP client
-/// (cheap to clone per feed).
+/// writer connection behind an async mutex.
 pub async fn refresh_core(
     db: &Mutex<Connection>,
-    client: &reqwest::Client,
     scope: RefreshScope,
     mut on_event: impl FnMut(RefreshProgress),
 ) -> AppResult<RefreshSummary> {
-    let (feeds, newsletters, concurrency, dedup, rules) = {
+    let (feeds, newsletters, concurrency, dedup, rules, feed_client) = {
         let conn = db.lock().await;
         // The global default interval for feeds without a per-feed override.
         let global_min = db::get_setting(&conn, "refresh_interval_min")
@@ -167,7 +173,10 @@ pub async fn refresh_core(
             db::setting_parsed::<i64>(&conn, "net_concurrency", 6).clamp(1, 16) as usize;
         let dedup = db::setting_flag(&conn, "dedup_enabled", false);
         let rules = db::active_rules(&conn).unwrap_or_default();
-        (feeds, newsletters, concurrency, dedup, rules)
+        // Feed fetches walk redirects by hand so a 301/308 move can update
+        // the stored feed URL; other HTTP traffic keeps auto-following.
+        let feed_client = fetch::build_feed_client_from_settings(&conn);
+        (feeds, newsletters, concurrency, dedup, rules, feed_client)
     };
 
     // Nothing due this cycle: emit a no-op Started/Finished and bow out before
@@ -188,7 +197,7 @@ pub async fn refresh_core(
     // needs it for the Mastodon `/@user.rss` pattern check below.
     let mut set: JoinSet<(i64, String, Outcome)> = JoinSet::new();
     for (id, url, etag, last_modified) in feeds {
-        let client = client.clone();
+        let client = feed_client.clone();
         let sem = sem.clone();
         set.spawn(async move {
             let _permit = sem.acquire().await;
@@ -219,10 +228,23 @@ pub async fn refresh_core(
                 parsed,
                 etag,
                 last_modified,
+                final_url,
+                permanent_url,
             } => {
                 new_here +=
                     upsert_articles(db, feed_id, &parsed.articles, dedup, &rules, "rss").await;
                 let conn = db.lock().await;
+                // The feed moved permanently (301/308): store the new canonical
+                // URL so future polls go straight there.
+                if let Some(new_url) = &permanent_url {
+                    match db::set_feed_url(&conn, feed_id, new_url) {
+                        Ok(true) => log::info!("feed {feed_id}: moved permanently to {new_url}"),
+                        Ok(false) => log::warn!(
+                            "feed {feed_id}: permanent redirect to {new_url} belongs to another feed; keeping {feed_url}"
+                        ),
+                        Err(e) => log::warn!("feed {feed_id}: could not update feed URL: {e}"),
+                    }
+                }
                 let _ = db::update_feed_meta(
                     &conn,
                     feed_id,
@@ -241,7 +263,7 @@ pub async fn refresh_core(
                 // Promote a still-generic `'rss'` feed to its real kind now that
                 // the parsed document reveals it (audio enclosures → podcast,
                 // `/@user.rss` → mastodon). A no-op for an already classified feed.
-                let refined = parse::refine_source_type(SourceType::Rss, &parsed, &feed_url);
+                let refined = parse::refine_source_type(SourceType::Rss, &parsed, &final_url);
                 let _ = db::refine_feed_source_type(&conn, feed_id, refined);
             }
         }

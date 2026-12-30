@@ -4,11 +4,12 @@
 use crate::db;
 use crate::error::{AppError, AppResult};
 use reqwest::header::{
-    CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
+    CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, LOCATION,
 };
 use reqwest::{Client, StatusCode};
 use rusqlite::Connection;
 use std::time::Duration;
+use url::Url;
 
 pub const USER_AGENT: &str = "Papyrus/0.1 (+https://github.com/PrinOrange/papyrus)";
 
@@ -34,12 +35,12 @@ async fn read_capped(mut resp: reqwest::Response) -> AppResult<Vec<u8>> {
     Ok(buf)
 }
 
-/// Build the shared HTTP client (connection pooling, gzip/brotli, redirects).
+/// Base builder shared by the regular and feed HTTP clients.
 ///
 /// `timeout_secs` bounds the whole request. `proxy` is one of `"system"`
 /// (honour `HTTP(S)_PROXY` env vars), `"none"` (bypass all proxies), or an
 /// explicit proxy URL.
-pub fn build_client(timeout_secs: u64, proxy: &str) -> Client {
+fn client_builder(timeout_secs: u64, proxy: &str) -> reqwest::ClientBuilder {
     let mut builder = Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(timeout_secs.clamp(5, 300)))
@@ -54,7 +55,24 @@ pub fn build_client(timeout_secs: u64, proxy: &str) -> Client {
             }
         }
     }
-    builder.build().expect("failed to build reqwest client")
+    builder
+}
+
+/// Build the shared HTTP client (connection pooling, gzip/brotli, redirects).
+pub fn build_client(timeout_secs: u64, proxy: &str) -> Client {
+    client_builder(timeout_secs, proxy)
+        .build()
+        .expect("failed to build reqwest client")
+}
+
+/// Like [`build_client`] but does NOT follow redirects automatically: feed
+/// refresh walks the redirect chain itself so it can distinguish a permanent
+/// move (301/308) from a temporary one and update the stored feed URL.
+pub fn build_feed_client(timeout_secs: u64, proxy: &str) -> Client {
+    client_builder(timeout_secs, proxy)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("failed to build reqwest client")
 }
 
 /// Build the HTTP client from the persisted network settings.
@@ -67,6 +85,16 @@ pub fn build_client_from_settings(conn: &Connection) -> Client {
     build_client(timeout, &proxy)
 }
 
+/// Build the no-auto-redirect client used for feed refresh from settings.
+pub fn build_feed_client_from_settings(conn: &Connection) -> Client {
+    let timeout = db::setting_parsed::<u64>(conn, "net_timeout_sec", 30);
+    let proxy = db::get_setting(conn, "net_proxy")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "system".to_string());
+    build_feed_client(timeout, &proxy)
+}
+
 /// Result of a conditional GET against a feed URL.
 pub enum Fetched {
     /// Server returned 304 — the stored copy is still current.
@@ -76,43 +104,110 @@ pub enum Fetched {
         bytes: Vec<u8>,
         etag: Option<String>,
         last_modified: Option<String>,
+        /// Final URL after following any redirects.
+        final_url: String,
+        /// New canonical URL when the redirect chain included a permanent
+        /// redirect (301/308); `None` for direct responses or temporary ones.
+        permanent_url: Option<String>,
     },
 }
 
+/// Maximum redirect hops followed for one feed request.
+const MAX_REDIRECTS: usize = 10;
+
 /// Conditional GET. Sends `If-None-Match`/`If-Modified-Since` when we have them.
+///
+/// Redirects are followed manually (pass a [`build_feed_client`]) so a
+/// permanent move (301/308) is reported via [`Fetched::Body::permanent_url`]
+/// for the caller to store. Conditional headers are sent only to the original
+/// URL — the stored revalidators describe that URL's representation, not
+/// whatever a redirect points at.
 pub async fn conditional_get(
     client: &Client,
     url: &str,
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> AppResult<Fetched> {
-    let mut req = client.get(url);
-    if let Some(e) = etag {
-        req = req.header(IF_NONE_MATCH, e);
-    }
-    if let Some(lm) = last_modified {
-        req = req.header(IF_MODIFIED_SINCE, lm);
-    }
+    let mut current = Url::parse(url)?;
+    let mut first = true;
+    let mut permanent = false;
 
-    let resp = req.send().await?;
-    if resp.status() == StatusCode::NOT_MODIFIED {
-        return Ok(Fetched::NotModified);
+    for _ in 0..=MAX_REDIRECTS {
+        let mut req = client.get(current.clone());
+        if first {
+            if let Some(e) = etag {
+                req = req.header(IF_NONE_MATCH, e);
+            }
+            if let Some(lm) = last_modified {
+                req = req.header(IF_MODIFIED_SINCE, lm);
+            }
+        }
+
+        let resp = req.send().await?;
+        let status = resp.status();
+        if status == StatusCode::NOT_MODIFIED {
+            return Ok(Fetched::NotModified);
+        }
+        let is_redirect = matches!(
+            status,
+            StatusCode::MOVED_PERMANENTLY
+                | StatusCode::FOUND
+                | StatusCode::SEE_OTHER
+                | StatusCode::TEMPORARY_REDIRECT
+                | StatusCode::PERMANENT_REDIRECT
+        );
+        if is_redirect {
+            let Some(location) = resp
+                .headers()
+                .get(LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return Err(AppError::other(format!(
+                    "redirect ({status}) without Location from {current}"
+                )));
+            };
+            let next = current.join(location).map_err(|e| {
+                AppError::other(format!("invalid redirect Location `{location}`: {e}"))
+            })?;
+            if !matches!(next.scheme(), "http" | "https") {
+                return Err(AppError::other(format!(
+                    "redirect to unsupported scheme: {next}"
+                )));
+            }
+            if matches!(
+                status,
+                StatusCode::MOVED_PERMANENTLY | StatusCode::PERMANENT_REDIRECT
+            ) {
+                permanent = true;
+            }
+            current = next;
+            first = false;
+            continue;
+        }
+
+        let resp = resp.error_for_status()?;
+        let header = |name: reqwest::header::HeaderName| {
+            resp.headers()
+                .get(&name)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string())
+        };
+        let etag = header(ETAG);
+        let last_modified = header(LAST_MODIFIED);
+        let bytes = read_capped(resp).await?;
+        let final_url = current.to_string();
+        let permanent_url = permanent.then(|| final_url.clone());
+        return Ok(Fetched::Body {
+            bytes,
+            etag,
+            last_modified,
+            final_url,
+            permanent_url,
+        });
     }
-    let resp = resp.error_for_status()?;
-    let header = |name: reqwest::header::HeaderName| {
-        resp.headers()
-            .get(&name)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string())
-    };
-    let etag = header(ETAG);
-    let last_modified = header(LAST_MODIFIED);
-    let bytes = read_capped(resp).await?;
-    Ok(Fetched::Body {
-        bytes,
-        etag,
-        last_modified,
-    })
+    Err(AppError::other(format!("too many redirects fetching {url}")))
 }
 
 /// Pull the `charset` parameter out of a `Content-Type` header value, e.g.
@@ -215,6 +310,81 @@ pub async fn get(client: &Client, url: &str) -> AppResult<(Vec<u8>, Option<Strin
 #[cfg(test)]
 mod tests {
     use super::{charset_from_content_type, charset_from_html, decode_html};
+
+    /// Minimal one-shot HTTP fixture: first connection gets `status` with a
+    /// `Location: <base>/new.xml`, the second gets `body` with 200.
+    async fn redirect_fixture(
+        status: &'static str,
+        body: &'static [u8],
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let target = format!("{base}/new.xml");
+        let handle = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).await.unwrap();
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            s.write_all(resp.as_bytes()).await.unwrap();
+            let _ = s.shutdown().await;
+
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = s.read(&mut buf).await.unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            s.write_all(head.as_bytes()).await.unwrap();
+            s.write_all(body).await.unwrap();
+            let _ = s.shutdown().await;
+        });
+        (format!("{base}/old.xml"), handle)
+    }
+
+    #[tokio::test]
+    async fn conditional_get_reports_301_permanent_redirect() {
+        let (start, server) = redirect_fixture("301 Moved Permanently", b"<rss/>").await;
+        let client = super::build_feed_client(5, "none");
+        let fetched = super::conditional_get(&client, &start, Some("\"old-etag\""), None)
+            .await
+            .unwrap();
+        match fetched {
+            super::Fetched::Body {
+                bytes,
+                final_url,
+                permanent_url,
+                ..
+            } => {
+                assert_eq!(bytes, b"<rss/>");
+                assert!(final_url.ends_with("/new.xml"), "{final_url}");
+                assert_eq!(permanent_url.as_deref(), Some(final_url.as_str()));
+            }
+            super::Fetched::NotModified => panic!("expected a body after the redirect"),
+        }
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn conditional_get_does_not_update_on_temporary_redirect() {
+        let (start, server) = redirect_fixture("302 Found", b"<rss/>").await;
+        let client = super::build_feed_client(5, "none");
+        match super::conditional_get(&client, &start, None, None).await.unwrap() {
+            super::Fetched::Body {
+                final_url,
+                permanent_url,
+                ..
+            } => {
+                assert!(final_url.ends_with("/new.xml"), "{final_url}");
+                assert_eq!(permanent_url, None);
+            }
+            super::Fetched::NotModified => panic!("expected a body after the redirect"),
+        }
+        server.await.unwrap();
+    }
 
     #[test]
     fn charset_parsed_from_content_type_header() {

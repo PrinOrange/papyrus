@@ -68,6 +68,9 @@ export interface Feed {
    *  or the embedded web view of the original page. `null` follows the default
    *  behaviour (reader view, honouring the global auto-extract preference). */
   openMode: "reader" | "extracted" | "web" | null;
+  /** When the feed's newest article was published (RFC 3339 UTC), or null
+   *  while the feed has no articles. */
+  latestArticleAt: string | null;
 }
 
 export interface Enclosure {

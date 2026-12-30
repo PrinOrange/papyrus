@@ -196,6 +196,7 @@ pub async fn add_feed(
     // returned `unread_count` aligned with the sidebar's `list_feeds` count
     // regardless of how filter rules pre-set article state.
     let unread = db::count_feed_unread(&conn, feed_id)?;
+    let latest_article_at = db::feed_latest_article_at(&conn, feed_id).ok().flatten();
     drop(conn);
 
     Ok(Feed {
@@ -213,6 +214,7 @@ pub async fn add_feed(
         refresh_interval_min: None,
         auto_translate: false,
         open_mode: None,
+        latest_article_at,
     })
 }
 
@@ -346,6 +348,42 @@ pub async fn refresh_feeds(
         _ => scheduler::RefreshScope::All,
     };
     scheduler::refresh_all(&app, Some(on_progress), false, scope).await
+}
+
+/// Re-fetch a feed's document and return its newest item's publish time
+/// (RFC 3339 UTC). Used by the frontend when the database has no stored
+/// article timestamp for the feed (imported but never fetched, or all articles
+/// cleaned up): it reads the time straight from the RSS/Atom document itself.
+#[tauri::command]
+pub async fn fetch_feed_latest_time(
+    state: State<'_, AppState>,
+    feed_id: i64,
+) -> AppResult<Option<String>> {
+    let source = {
+        let conn = state.read().await;
+        db::feeds_to_refresh_for_feed(&conn, feed_id)?
+            .into_iter()
+            .next()
+    };
+    // Unknown id or a newsletter source (polled over IMAP, not HTTP).
+    let Some((_id, url, _etag, _last_modified)) = source else {
+        return Ok(None);
+    };
+    let http = state.http();
+    let (bytes, _ct, final_url) = fetch::get(&http, &url).await?;
+    let parsed = parse::parse_feed(&bytes, &final_url)?;
+    let latest = parsed
+        .articles
+        .iter()
+        .filter_map(|a| a.published_at.as_deref())
+        .filter_map(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .max()
+        .map(|d| {
+            d.with_timezone(&chrono::Utc)
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        });
+    Ok(latest)
 }
 
 // ─────────────────────────── articles ───────────────────────────
@@ -502,25 +540,36 @@ pub async fn fetch_extraction_page(
     })
 }
 
-/// Store the article HTML produced by webxtract (already cleaned, with links
-/// resolved against the page URL) and return it for the reader. The lead image
-/// comes from the extracted content or the page metadata webxtract found.
+/// Sanitize and store the article HTML produced by webxtract, returning the
+/// sanitized HTML for the reader. Relative links are resolved against
+/// `base_url`; the lead image comes from the extracted content or the page
+/// metadata webxtract found.
 #[tauri::command]
 pub async fn save_extracted_fulltext(
     state: State<'_, AppState>,
     article_id: i64,
     html: String,
     image: Option<String>,
+    base_url: Option<String>,
 ) -> AppResult<String> {
-    if html.trim().is_empty() || sanitize::html_to_text(&html).trim().is_empty() {
+    let sanitized = sanitize::sanitize(&html, base_url.as_deref());
+    if sanitized.trim().is_empty() || sanitize::html_to_text(&sanitized).trim().is_empty() {
         return Err(AppError::code("noExtractableContent"));
     }
     let lead_image = image.as_deref().and_then(sanitize::http_image);
-    let image_url = sanitize::first_image(&html).or(lead_image);
+    let image_url = sanitize::first_image(&sanitized).or(lead_image);
 
     let conn = state.db.lock().await;
-    db::set_extracted_html(&conn, article_id, &html, image_url.as_deref())?;
-    Ok(html)
+    db::set_extracted_html(&conn, article_id, &sanitized, image_url.as_deref())?;
+    Ok(sanitized)
+}
+
+/// Sanitize an HTML fragment with the same allowlist used for stored articles.
+/// The frontend runs feed-provided content through webxtract for display and
+/// sends the result here so it is sanitized before rendering.
+#[tauri::command]
+pub fn sanitize_html(html: String, base_url: Option<String>) -> String {
+    sanitize::sanitize(&html, base_url.as_deref())
 }
 
 // ─────────────────────────── image download ───────────────────────────
@@ -1644,6 +1693,7 @@ pub async fn add_newsletter_source(
     // background poll, and the same handling `add_feed` applies.
     let _ = db::touch_feed(&conn, feed_id);
     let last_fetched_at = db::feed_last_fetched(&conn, feed_id).ok().flatten();
+    let latest_article_at = db::feed_latest_article_at(&conn, feed_id).ok().flatten();
     drop(conn);
 
     Ok(Feed {
@@ -1661,6 +1711,7 @@ pub async fn add_newsletter_source(
         refresh_interval_min: None,
         auto_translate: false,
         open_mode: None,
+        latest_article_at,
     })
 }
 

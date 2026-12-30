@@ -12,6 +12,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { extractFulltext, cleanRssContent } from "../lib/extract";
 import { imageDataUrl } from "../lib/imageBytes";
 import { fullDate } from "../lib/feedMeta";
+import { feedSiteUrl as feedWebsiteUrl } from "../lib/feedUrl";
 import { isMac } from "../lib/platform";
 import { reportError, toast } from "../toast";
 import { tagColor } from "../lib/tagColors";
@@ -275,6 +276,12 @@ export default function Reader({ onToast }: Props) {
       : undefined;
   const openMode =
     feedOpenMode === undefined ? undefined : feedOpenMode ?? defaultOpenMode;
+
+  // The reading pane's feed title links to the subscription's website (its
+  // site URL, falling back to the feed URL's origin/domain).
+  const feedSiteUrl = feedWebsiteUrl(
+    a ? feeds.data?.find((f) => f.id === a.feedId) : undefined,
+  );
 
   const readMinutes = useMemo(() => {
     return estimateReadMinutes(bodyPlainText(a?.extractedHtml || rssHtml || ""));
@@ -989,10 +996,20 @@ export default function Reader({ onToast }: Props) {
           <button
             type="button"
             className="article-feed"
-            title={t("reader.viewAllFromFeed")}
-            onClick={() =>
-              useUi.getState().select({ kind: "feed", value: a.feedId }, a.feedTitle)
+            title={
+              feedSiteUrl
+                ? `${t("reader.openFeedSite")} · ${feedSiteUrl}`
+                : t("reader.viewAllFromFeed")
             }
+            onClick={() => {
+              if (feedSiteUrl) {
+                openUrl(feedSiteUrl).catch((e) => reportError(e));
+              } else {
+                // No http(s) site URL (e.g. a newsletter source) — keep the
+                // previous behaviour of opening the feed's article list.
+                useUi.getState().select({ kind: "feed", value: a.feedId }, a.feedTitle);
+              }
+            }}
           >
             <Icon name="rss" size={13} />
             {a.feedTitle}

@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import * as api from "../api";
 import { useUi } from "../store";
 import { useArticleActions } from "../hooks/articleActions";
 import { withUndo, reportError } from "../toast";
 import { isMac, modCombo } from "../lib/platform";
 import { tagColor, TAG_PALETTE } from "../lib/tagColors";
+import { feedSiteUrl } from "../lib/feedUrl";
 import type { ArticleQuery, Feed, Folder, Tag } from "../types";
 import Icon, { type IconName } from "./Icon";
 import ContextMenu, { type MenuEntry } from "./ContextMenu";
@@ -90,7 +92,7 @@ export default function Sidebar({
   refreshing,
   onToast,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const actions = useArticleActions();
   const query = useUi((s) => s.query);
@@ -199,8 +201,24 @@ export default function Sidebar({
     });
   };
 
-  const allFeeds = feeds.data ?? [];
-  const allFolders = folders.data ?? [];
+  // Sort subscriptions and folders by name using the active UI language's
+  // collation (locale-aware: pinyin order for Chinese, etc.) instead of the
+  // backend's ASCII-only SQLite NOCASE / creation order.
+  const collator = useMemo(
+    () =>
+      new Intl.Collator(i18n.language, { sensitivity: "base", numeric: true }),
+    [i18n.language],
+  );
+  const allFeeds = useMemo(
+    () =>
+      [...(feeds.data ?? [])].sort((a, b) => collator.compare(a.title, b.title)),
+    [feeds.data, collator],
+  );
+  const allFolders = useMemo(
+    () =>
+      [...(folders.data ?? [])].sort((a, b) => collator.compare(a.name, b.name)),
+    [folders.data, collator],
+  );
   const allTags = tags.data ?? [];
   const isActive = (q: ArticleQuery) => sameQuery(q, query);
 
@@ -514,6 +532,10 @@ export default function Sidebar({
         setDropFolder(null);
       }}
       onClick={() => select({ kind: "feed", value: f.id }, f.title)}
+      onDoubleClick={() => {
+        const site = feedSiteUrl(f);
+        if (site) openUrl(site).catch((e) => reportError(e));
+      }}
       onKeyDown={onActivate(() => select({ kind: "feed", value: f.id }, f.title))}
       onContextMenu={(e) => {
         e.preventDefault();

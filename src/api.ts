@@ -98,6 +98,11 @@ export function refreshFeeds(
   });
 }
 
+/** Newest item publish time read straight from a feed's RSS/Atom document
+ *  (RFC 3339 UTC), or null when the feed has no dated items. */
+export const fetchFeedLatestTime = (feedId: number) =>
+  invoke<string | null>("fetch_feed_latest_time", { feedId });
+
 // ── articles ──
 export const listArticles = (
   query: ArticleQuery,

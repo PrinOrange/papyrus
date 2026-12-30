@@ -1,10 +1,8 @@
 // Full-text extraction orchestration: Rust fetches and charset-decodes the
-// page, `webxtract` (browser bundle) finds and cleans the article in the
-// webview, and Rust stores the result. webxtract's HTML output is already
-// cleaned, so it is used as-is (no second sanitizer pass). Keeping the model
-// bundle on a dynamic import means its top-level model decompression only runs
-// when extraction is first used — an unsupported webview fails the extraction,
-// not app startup.
+// page, `webxtract` (browser bundle) finds the article in the webview, and Rust
+// sanitizes + stores the result. Keeping the model bundle on a dynamic import
+// means its top-level model decompression only runs when extraction is first
+// used — an unsupported webview fails the extraction, not app startup.
 
 import { invoke } from "@tauri-apps/api/core";
 
@@ -60,14 +58,15 @@ export async function extractFulltext(articleId: number): Promise<string> {
     articleId,
     html,
     image: result.image ?? null,
+    baseUrl: page.url,
   });
 }
 
 /**
  * Run feed-provided article HTML (the RSS/Atom content) through webxtract and
- * return its cleaned HTML directly. Never throws: if webxtract is unavailable,
- * rejects the input, or yields nothing, the original HTML is returned so the
- * reader still has a body to show.
+ * sanitize the result with the backend allowlist. Never throws: if webxtract
+ * is unavailable, rejects the input, or yields nothing, the original HTML is
+ * returned so the reader still has a body to show.
  */
 export async function cleanRssContent(
   html: string,
@@ -80,7 +79,12 @@ export async function cleanRssContent(
       formats: ["html"],
     });
     const cleaned = (result.html ?? "").trim();
-    return cleaned || html;
+    if (!cleaned) return html;
+    const sanitized = await invoke<string>("sanitize_html", {
+      html: cleaned,
+      baseUrl: url ?? null,
+    });
+    return sanitized.trim() ? sanitized : html;
   } catch {
     return html;
   }

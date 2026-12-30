@@ -695,6 +695,7 @@ button { font-family: inherit; }
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   position: relative;
 }
 
@@ -717,17 +718,36 @@ button { font-family: inherit; }
   align-items: baseline;
   gap: 10px;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+/* The title yields space to the count/toggles: truncate long feed or folder
+   names with an ellipsis instead of overflowing the header. */
+.list-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .list-title-meta {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 .list-title .count {
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.list-latest {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .list-translate-toggle {
@@ -1216,6 +1236,11 @@ button { font-family: inherit; }
   align-items: flex-start;
   gap: 10px;
   width: min(260px, 40vw);
+}
+/* Right-align the action button with the other settings controls; the status
+   message underneath keeps the full control width and reads left-to-right. */
+.ai-test > .s-btn {
+  align-self: flex-end;
 }
 .ai-test [role="status"] {
   max-width: 100%;

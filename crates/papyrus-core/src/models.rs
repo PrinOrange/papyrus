@@ -67,6 +67,9 @@ pub struct Feed {
     /// (embedded web view of the original page). `None` follows the default
     /// behaviour (reader view, honouring the global auto-extract preference).
     pub open_mode: Option<String>,
+    /// When the feed's newest article was published (RFC 3339 UTC), using the
+    /// fetch time for dateless entries; `None` while the feed has no articles.
+    pub latest_article_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -562,7 +562,10 @@ pub fn list_feeds(conn: &Connection) -> AppResult<Vec<Feed>> {
         "SELECT f.id, f.feed_url, f.site_url, f.title, f.description, f.favicon_url,
                 f.folder_id, f.source_type, f.last_fetched_at, f.fetch_error,
                 (SELECT COUNT(*) FROM articles a WHERE a.feed_id = f.id AND a.is_read = 0),
-                f.refresh_interval_min, f.auto_translate, f.open_mode
+                f.refresh_interval_min, f.auto_translate, f.open_mode,
+                (SELECT strftime('%Y-%m-%dT%H:%M:%SZ',
+                                 MAX(COALESCE(datetime(a.published_at), datetime(a.fetched_at))))
+                   FROM articles a WHERE a.feed_id = f.id)
          FROM feeds f ORDER BY f.title COLLATE NOCASE",
     )?;
     let rows = stmt
@@ -582,10 +585,24 @@ pub fn list_feeds(conn: &Connection) -> AppResult<Vec<Feed>> {
                 refresh_interval_min: r.get(11)?,
                 auto_translate: r.get::<_, i64>(12)? != 0,
                 open_mode: r.get(13)?,
+                latest_article_at: r.get(14)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// Timestamp of a feed's newest article (RFC 3339 UTC), using publish time
+/// with fetch time as the fallback for dateless entries. `None` when the feed
+/// has no articles yet.
+pub fn feed_latest_article_at(conn: &Connection, feed_id: i64) -> AppResult<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',
+                         MAX(COALESCE(datetime(published_at), datetime(fetched_at))))
+         FROM articles WHERE feed_id = ?1",
+        params![feed_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// A feed the scheduler should fetch: `(id, feed_url, etag, last_modified)` —
@@ -846,6 +863,31 @@ pub fn feed_folder_id(conn: &Connection, id: i64) -> AppResult<Option<i64>> {
         )
         .optional()?
         .flatten())
+}
+
+/// Point a feed at its new canonical URL after a permanent (301/308) redirect.
+/// Returns `Ok(false)` when another feed already owns `new_url` (`feed_url` is
+/// UNIQUE) so the caller keeps the old URL instead of aborting the refresh.
+pub fn set_feed_url(conn: &Connection, id: i64, new_url: &str) -> AppResult<bool> {
+    let new_url = new_url.trim();
+    if new_url.is_empty() {
+        return Ok(false);
+    }
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM feeds WHERE feed_url = ?1",
+            params![new_url],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(owner) = existing {
+        return Ok(owner == id);
+    }
+    let changed = conn.execute(
+        "UPDATE feeds SET feed_url = ?2 WHERE id = ?1",
+        params![id, new_url],
+    )?;
+    Ok(changed > 0)
 }
 
 /// Set a feed's display title to a user-chosen value. `custom_title` is also
@@ -3320,6 +3362,74 @@ mod tests {
             .unwrap()
             .unread_count;
         assert_eq!(from_list, 2);
+    }
+
+    #[test]
+    fn list_feeds_reports_latest_article_published_time() {
+        let (conn, _fixture) = test_db();
+        let feed_id = insert_feed(
+            &conn,
+            "https://example.com/second.xml",
+            None,
+            "Second Feed",
+            None,
+            SourceType::Rss,
+            None,
+        )
+        .unwrap();
+        let find = || {
+            list_feeds(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|f| f.id == feed_id)
+                .unwrap()
+        };
+        assert_eq!(find().latest_article_at, None, "empty feed has no timestamp");
+
+        insert_read_article_published(&conn, feed_id, "older", "2024-01-15T10:00:00+00:00");
+        insert_read_article_published(&conn, feed_id, "newer", "2024-03-01T12:30:00+00:00");
+        // Same instant in another offset, earlier in UTC — must not win.
+        insert_read_article_published(&conn, feed_id, "offset", "2024-03-01T14:00:00+02:00");
+
+        assert_eq!(
+            find().latest_article_at.as_deref(),
+            Some("2024-03-01T12:30:00Z")
+        );
+    }
+
+    #[test]
+    fn set_feed_url_updates_and_avoids_unique_conflicts() {
+        let (conn, _fixture) = test_db();
+        let feed_id: i64 = conn
+            .query_row("SELECT id FROM feeds", [], |r| r.get(0))
+            .unwrap();
+        let other = insert_feed(
+            &conn,
+            "https://example.com/second.xml",
+            None,
+            "Second",
+            None,
+            SourceType::Rss,
+            None,
+        )
+        .unwrap();
+
+        assert!(set_feed_url(&conn, feed_id, "https://example.com/moved.xml").unwrap());
+        let url: String = conn
+            .query_row("SELECT feed_url FROM feeds WHERE id = ?1", [feed_id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(url, "https://example.com/moved.xml");
+
+        // Another feed already owns the target URL — keep the old one.
+        assert!(!set_feed_url(&conn, feed_id, "https://example.com/second.xml").unwrap());
+        let url: String = conn
+            .query_row("SELECT feed_url FROM feeds WHERE id = ?1", [feed_id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(url, "https://example.com/moved.xml");
+        let other_url: String = conn
+            .query_row("SELECT feed_url FROM feeds WHERE id = ?1", [other], |r| r.get(0))
+            .unwrap();
+        assert_eq!(other_url, "https://example.com/second.xml");
     }
 
     #[test]

@@ -72,6 +72,20 @@ export default function ArticleList({ onToast }: Props) {
     for (const f of feeds.data ?? []) m[f.id] = f;
     return m;
   }, [feeds.data]);
+  // When the list is scoped to one subscription, surface when its newest
+  // article was published (absent for smart views / folders / tags). Feeds
+  // with no stored article timestamps (never fetched, or articles cleaned up)
+  // re-fetch the RSS document once to read the newest item's publish time.
+  const activeFeed = query.kind === "feed" ? feedById[query.value] : undefined;
+  const storedLatest = activeFeed?.latestArticleAt ?? null;
+  const feedLatest = useQuery({
+    queryKey: ["feed-latest-time", activeFeed?.id],
+    queryFn: () => api.fetchFeedLatestTime(activeFeed!.id),
+    enabled: !!activeFeed && !storedLatest && !feeds.isLoading,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const latestArticleAt = storedLatest ?? feedLatest.data ?? null;
 
   const [menu, setMenu] = useState<{
     x: number;
@@ -449,16 +463,19 @@ export default function ArticleList({ onToast }: Props) {
       .catch((e) => reportError(e));
   };
 
+  // Smart views re-translate live; feed/folder/tag keep their own title.
+  const listTitle =
+    query.kind === "feed" || query.kind === "folder" || query.kind === "tag"
+      ? queryLabel
+      : t(`smart.${query.kind}`);
+
   return (
     <div className="list" role="region" aria-labelledby="article-list-title">
       <div className="list-header" {...(isMac && { "data-tauri-drag-region": true })}>
         <h1 className="list-title" id="article-list-title">
-          {/* Smart views re-translate live; feed/folder/tag keep their own title. */}
-          {query.kind === "feed" ||
-          query.kind === "folder" ||
-          query.kind === "tag"
-            ? queryLabel
-            : t(`smart.${query.kind}`)}
+          <span className="list-title-text" title={listTitle}>
+            {listTitle}
+          </span>
           <span className="list-title-meta">
             <span className="count">
               {browse.isLoading ? t("common.loading") : showCount}
@@ -495,6 +512,11 @@ export default function ArticleList({ onToast }: Props) {
             </span>
           </span>
         </h1>
+        {latestArticleAt && (
+          <div className="list-latest">
+            {t("articleList.latestArticle", { time: relTime(latestArticleAt) })}
+          </div>
+        )}
         <div className="list-meta">
           <button
             className={`list-meta-btn ${!sortOldest ? "on" : ""}`}
