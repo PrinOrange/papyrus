@@ -61,11 +61,6 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Updater signing — tauri-action signs each bundle with this key and
-          # emits the latest.json the in-app updater polls. Must match the
-          # pubkey baked into tauri.conf.json.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # macOS code signing — tauri-action imports this cert into a
           # throwaway keychain. Empty on Linux/Windows runners, where these
           # are simply ignored.
@@ -91,26 +86,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: AppImage -- prune host-coupled libs, repack, re-sign
+      - name: AppImage -- prune host-coupled libs, repack
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
           GH_REPO: ${{ github.repository }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          # All matrix uploads have finished, so latest.json cannot be replaced
-          # by another platform while we patch its Linux signatures.
+          # All matrix uploads have finished, so the uploaded AppImage cannot be
+          # replaced mid-patch by another platform.
           mkdir -p target/release/bundle/appimage
           gh release download "$RELEASE_TAG" --pattern '*.AppImage' \
             --dir target/release/bundle/appimage --repo "$GH_REPO"
@@ -164,19 +148,6 @@ jobs:
           fi
           rm -rf squashfs-root
 
-          # Repacking changed the bytes, so the signature tauri-action produced
-          # for the previous file is stale: regenerate it with the same key.
-          pnpm tauri signer sign "$appimage"
-
-          # Concurrent tauri-action jobs can overwrite each other's platform
-          # entries. Rebuild from every final signature after the matrix ends.
-          # Keep the newly generated AppImage signature instead of downloading
-          # its stale predecessor from the release.
-          gh release download "$RELEASE_TAG" --pattern latest.json --pattern '*.sig' \
-            --clobber --repo "$GH_REPO"
-          cp "$appimage.sig" "$appname.sig"
-          python3 "$GITHUB_WORKSPACE/scripts/finalize-updater.py" \
-            . "$RELEASE_TAG" "$GH_REPO"
-          gh release upload "$RELEASE_TAG" \
-            "$appimage" "$appimage.sig" latest.json \
+          # Replace the originally uploaded AppImage with the repacked one.
+          gh release upload "$RELEASE_TAG" "$appimage" \
             --clobber --repo "$GH_REPO"
