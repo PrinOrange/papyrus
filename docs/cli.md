@@ -54,8 +54,8 @@ notarized.
 **From source:**
 
 ```sh
-cargo build --release -p papyrus-cli      # produces target/release/papyrus
-cp target/release/papyrus ~/.local/bin/   # or anywhere on PATH
+cargo build --release -p papyrus-cli        # produces target/release/papyrus
+cp target/release/papyrus ~/.local/bin/     # or anywhere on PATH
 ```
 
 ## Giving an agent access
