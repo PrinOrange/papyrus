@@ -6,8 +6,7 @@
 //! render it however they like.
 //!
 //! The desktop app wraps [`refresh_core`] with a Tauri progress channel,
-//! notifications, FreshRSS sync and tray updates (see `papyrus_lib::scheduler`);
-//! the agent CLI drives it directly, forwarding events to stderr.
+//! notifications, FreshRSS sync and tray updates (see `papyrus_lib::scheduler`).
 
 use crate::db;
 use crate::error::AppResult;

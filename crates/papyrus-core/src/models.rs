@@ -140,7 +140,7 @@ pub struct ArticleDetail {
     pub url: Option<String>,
     /// Sanitized HTML from the feed itself.
     pub content_html: Option<String>,
-    /// Sanitized HTML from full-text extraction (dom_smoothie), if performed.
+    /// Sanitized HTML from full-text extraction (webxtract), if performed.
     pub extracted_html: Option<String>,
     pub image_url: Option<String>,
     pub published_at: Option<String>,

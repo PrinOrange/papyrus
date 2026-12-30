@@ -21,8 +21,8 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 /// The writer connection behind an async mutex — what every sync function reads
-/// and writes through. The desktop app passes `state.db`; the CLI passes the
-/// connection it opened. Paired with a shared [`Client`] for the HTTP calls.
+/// and writes through (the desktop app passes `state.db`). Paired with a shared
+/// [`Client`] for the HTTP calls.
 type Db = Mutex<Connection>;
 
 const READ_TAG: &str = "user/-/state/com.google/read";

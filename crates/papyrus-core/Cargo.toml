@@ -2,7 +2,7 @@
 name = "papyrus-core"
 version = "0.16.1"
 edition = "2021"
-description = "Papyrus's UI-free core: SQLite data layer, feed ingestion, and content sanitization. Shared by the desktop app and the agent CLI."
+description = "Papyrus's UI-free core: SQLite data layer, feed ingestion, and content sanitization."
 
 [lib]
 name = "papyrus_core"
@@ -24,7 +24,6 @@ encoding_rs.workspace = true
 imap.workspace = true
 mail-parser.workspace = true
 ammonia.workspace = true
-dom_smoothie.workspace = true
 lol_html.workspace = true
 chrono.workspace = true
 anyhow.workspace = true

@@ -2,11 +2,10 @@
 //! database, wires shared state, installs the macOS tray, and starts the
 //! background refresh scheduler.
 
-// The data layer, ingestion building blocks, sanitization and OPML now live in
-// `papyrus-core` (shared with the agent CLI). Re-export them under their original
-// crate paths so the rest of the app keeps referring to `crate::db`,
-// `crate::ingestion`, etc. unchanged.
-pub use papyrus_core::{ai, db, error, extraction, ingestion, models, opml, sanitize, sync};
+// The data layer, ingestion building blocks, sanitization and OPML live in
+// `papyrus-core`. Re-export them under their original crate paths so the rest
+// of the app keeps referring to `crate::db`, `crate::ingestion`, etc. unchanged.
+pub use papyrus_core::{ai, db, error, ingestion, models, opml, sanitize, sync};
 
 mod backing;
 mod commands;
@@ -274,7 +273,8 @@ pub fn run() {
             commands::mark_read_later,
             commands::mark_all_read,
             commands::smart_counts,
-            commands::extract_fulltext,
+            commands::fetch_extraction_page,
+            commands::save_extracted_fulltext,
             commands::fetch_image,
             commands::save_image,
             commands::import_opml,

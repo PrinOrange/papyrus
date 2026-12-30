@@ -215,6 +215,17 @@ pub fn first_image(html: &str) -> Option<String> {
     })
 }
 
+/// Accept only absolute http(s) image URLs — keeps `data:`/`javascript:` or
+/// other odd values out of the reader's hero-image fetcher.
+pub fn http_image(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+}
+
 /// HTML-escape a string for safe interpolation into element text or an
 /// attribute value. Escapes the five characters that can break out of either
 /// context (`& < > " '`).
@@ -481,5 +492,16 @@ mod tests {
         let out = sanitize(r#"<img data-src="https://cdnfile.sspai.com/a.jpg">"#, None);
         assert!(out.contains(r#"referrerpolicy="no-referrer""#), "{out}");
         assert!(out.contains("cdnfile.sspai.com/a.jpg"), "{out}");
+    }
+
+    #[test]
+    fn http_image_accepts_only_http_urls() {
+        assert_eq!(
+            http_image("https://ex.com/a.jpg").as_deref(),
+            Some("https://ex.com/a.jpg")
+        );
+        assert_eq!(http_image("data:image/png;base64,AAAA"), None);
+        assert_eq!(http_image("javascript:alert(1)"), None);
+        assert_eq!(http_image("  "), None);
     }
 }

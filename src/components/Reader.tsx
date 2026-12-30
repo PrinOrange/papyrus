@@ -9,6 +9,7 @@ import { usePlayer } from "../player";
 import { useTranslationJobs } from "../translation";
 import { useArticleActions } from "../hooks/articleActions";
 import { renderMarkdown } from "../lib/markdown";
+import { extractFulltext } from "../lib/extract";
 import { imageDataUrl } from "../lib/imageBytes";
 import { fullDate } from "../lib/feedMeta";
 import { isMac } from "../lib/platform";
@@ -465,7 +466,7 @@ export default function Reader({ onToast }: Props) {
   // article (the extracted text never shows on return) and toast "full text
   // extracted" while reading an unrelated, un-extracted article.
   const extract = useMutation({
-    mutationFn: (articleId: number) => api.extractFulltext(articleId),
+    mutationFn: (articleId: number) => extractFulltext(articleId),
     onSuccess: (_data, articleId) => {
       qc.invalidateQueries({ queryKey: ["article", articleId] });
       // Only the article still on screen should flip into the extracted view

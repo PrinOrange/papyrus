@@ -4,7 +4,6 @@
 use crate::ai::{self, AiConfig, AiEvent};
 use crate::db::{self};
 use crate::error::{AppError, AppResult};
-use crate::extraction;
 use crate::ingestion::discovery::{self, DiscoveryResult};
 use crate::ingestion::newsletter::{self, NewsletterConfig};
 use crate::ingestion::sources::{self, Normalized};
@@ -469,10 +468,22 @@ pub async fn smart_counts(state: State<'_, AppState>) -> AppResult<SmartCounts> 
 
 // ─────────────────────────── full-text extraction ───────────────────────────
 
-/// Fetch the article's source page and extract its full text (Readability).
-/// Stores the result so subsequent reads are instant/offline.
+/// The raw source page handed to the webview, where the `webxtract` npm
+/// package extracts the article body.
+#[derive(Serialize)]
+pub struct ExtractionPage {
+    pub html: String,
+    /// Final URL after redirects — the base for relative links and metadata.
+    pub url: String,
+}
+
+/// Fetch the article's source page and decode it in the page's declared
+/// charset. Extraction itself runs in the frontend (webxtract browser build).
 #[tauri::command]
-pub async fn extract_fulltext(state: State<'_, AppState>, article_id: i64) -> AppResult<String> {
+pub async fn fetch_extraction_page(
+    state: State<'_, AppState>,
+    article_id: i64,
+) -> AppResult<ExtractionPage> {
     let url = {
         let conn = state.read().await;
         db::get_article(&conn, article_id)?
@@ -483,21 +494,36 @@ pub async fn extract_fulltext(state: State<'_, AppState>, article_id: i64) -> Ap
     let http = state.http();
     let (bytes, ct, final_url) = fetch::get(&http, &url).await?;
     // Decode in the page's declared charset — a non-UTF-8 page (Shift-JIS,
-    // GBK, ISO-8859-1, …) would otherwise become mojibake before Readability.
+    // GBK, ISO-8859-1, …) would otherwise become mojibake before extraction.
     let html = fetch::decode_html(&bytes, ct.as_deref());
-    let lead_image = extraction::lead_image(&html, &final_url);
+    Ok(ExtractionPage {
+        html,
+        url: final_url,
+    })
+}
 
-    // Readability is not Send — run it on the blocking pool.
-    let extraction_url = final_url.clone();
-    let extracted =
-        tokio::task::spawn_blocking(move || extraction::extract_article(&html, &extraction_url))
-            .await
-            .map_err(|e| AppError::other(format!("extraction task: {e}")))??;
-    let image_url = sanitize::first_image(&extracted).or(lead_image);
+/// Sanitize and store the article HTML produced by webxtract, returning the
+/// sanitized HTML for the reader. Relative links are resolved against
+/// `base_url`; the lead image comes from the extracted content or the page
+/// metadata webxtract found.
+#[tauri::command]
+pub async fn save_extracted_fulltext(
+    state: State<'_, AppState>,
+    article_id: i64,
+    html: String,
+    image: Option<String>,
+    base_url: Option<String>,
+) -> AppResult<String> {
+    let sanitized = sanitize::sanitize(&html, base_url.as_deref());
+    if sanitized.trim().is_empty() || sanitize::html_to_text(&sanitized).trim().is_empty() {
+        return Err(AppError::code("noExtractableContent"));
+    }
+    let lead_image = image.as_deref().and_then(sanitize::http_image);
+    let image_url = sanitize::first_image(&sanitized).or(lead_image);
 
     let conn = state.db.lock().await;
-    db::set_extracted_html(&conn, article_id, &extracted, image_url.as_deref())?;
-    Ok(extracted)
+    db::set_extracted_html(&conn, article_id, &sanitized, image_url.as_deref())?;
+    Ok(sanitized)
 }
 
 // ─────────────────────────── image download ───────────────────────────

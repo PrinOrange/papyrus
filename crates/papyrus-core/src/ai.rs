@@ -3,10 +3,9 @@
 //! the same `stream_chat` contract.
 //!
 //! UI-free: token deltas are delivered through a `FnMut(&str) -> bool` sink
-//! rather than a Tauri channel, so the desktop app (which wraps the sink to push
-//! to its webview) and the agent CLI (which accumulates the full text) share one
-//! implementation. The sink returns `false` to ask the stream to stop early —
-//! the desktop app maps that to "the user closed the AI panel".
+//! rather than a Tauri channel, so the desktop app wraps the sink to push to
+//! its webview. The sink returns `false` to ask the stream to stop early — the
+//! desktop app maps that to "the user closed the AI panel".
 
 use crate::error::{AppError, AppResult};
 use reqwest::{Client, Response};
@@ -198,8 +197,8 @@ pub async fn stream_chat(
 }
 
 /// Run a completion to the end and return its full text WITHOUT forwarding
-/// per-token deltas anywhere. Translation and the agent CLI use this when they
-/// only want the final string.
+/// per-token deltas anywhere. Translation uses this when it only wants the
+/// final string.
 pub async fn complete_chat(
     client: &Client,
     cfg: &AiConfig,
@@ -373,7 +372,7 @@ fn handle_sse_line(
         // The sink returning `false` means the consumer went away (the desktop
         // app's webview channel was dropped when the user closed the AI panel).
         // Stop streaming instead of downloading the rest into a void. The silent
-        // path (translation / CLI) uses a sink that always returns `true`.
+        // path (translation) uses a sink that always returns `true`.
         if !sink(&text) {
             log::debug!("AI stream sink closed; aborting early");
             return Ok(LineOutcome::ChannelClosed);
