@@ -1,6 +1,6 @@
 [package]
 name = "papyrus"
-version = "0.16.1"
+version = "0.0.1"
 description = "Papyrus — a modern RSS reader"
 authors = ["you"]
 edition = "2021"

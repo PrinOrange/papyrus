@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "papyrus"
-version = "0.16.1"
+version = "0.0.1"
 dependencies = [
  "ammonia",
  "anyhow",
@@ -3340,7 +3340,7 @@ dependencies = [
 
 [[package]]
 name = "papyrus-core"
-version = "0.16.1"
+version = "0.0.1"
 dependencies = [
  "ammonia",
  "anyhow",
