@@ -771,43 +771,32 @@ export default function Sidebar({
                   : undefined
               }
             >
-              <div
+              {/* The whole folder header is the expand/collapse button (not
+                  just the small chevron), so any click on the row toggles it. */}
+              <button
+                type="button"
                 className={`sb-folder ${isCollapsed ? "collapsed" : ""} ${
                   folderActive ? "active" : ""
                 }`}
-                role="button"
-                tabIndex={0}
+                aria-expanded={!isCollapsed}
+                aria-label={`${folder.name} — ${t(
+                  isCollapsed ? "sidebar.expandFolder" : "sidebar.collapseFolder",
+                )}`}
                 aria-current={folderActive || undefined}
-                onClick={() => select({ kind: "folder", value: folder.id }, folder.name)}
-                onKeyDown={onActivate(() =>
-                  select({ kind: "folder", value: folder.id }, folder.name),
-                )}
+                onClick={() =>
+                  setCollapsed((s) => ({ ...s, [folder.id]: !isCollapsed }))
+                }
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setMenu({ x: e.clientX, y: e.clientY, kind: "folder", folder });
                 }}
               >
-                {/* The chevron is the expand/collapse affordance; clicking the
-                    folder name selects the folder's combined article view. */}
-                <button
-                  type="button"
-                  className="sb-folder-toggle"
-                  aria-label={t(
-                    isCollapsed ? "sidebar.expandFolder" : "sidebar.collapseFolder",
-                  )}
-                  aria-expanded={!isCollapsed}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCollapsed((s) => ({ ...s, [folder.id]: !isCollapsed }));
-                  }}
-                >
-                  <Icon name="chevron-down" size={11} />
-                </button>
+                <Icon name="chevron-down" size={11} />
                 <span className="sb-folder-name">{folder.name}</span>
                 {showCounts && (isCollapsed || folderActive) && folderUnread > 0 && (
                   <span className="sb-count">{folderUnread}</span>
                 )}
-              </div>
+              </button>
               {!isCollapsed && inFolder.map(feedRow)}
             </div>
           );
