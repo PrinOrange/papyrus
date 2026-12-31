@@ -35,6 +35,21 @@ async fn read_capped(mut resp: reqwest::Response) -> AppResult<Vec<u8>> {
     Ok(buf)
 }
 
+/// rustls config with the aws-lc-rs provider, which supports post-quantum
+/// hybrid key exchange (X25519MLKEM768). Some hosts (e.g. status.deepseek.com)
+/// reject legacy-only ClientHellos; native-tls/SChannel and ring cannot
+/// negotiate the hybrid group, so the shared client uses this config.
+fn rustls_config() -> rustls::ClientConfig {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("rustls provider supports the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 /// Base builder shared by the regular and feed HTTP clients.
 ///
 /// `timeout_secs` bounds the whole request. `proxy` is one of `"system"`
@@ -42,6 +57,7 @@ async fn read_capped(mut resp: reqwest::Response) -> AppResult<Vec<u8>> {
 /// explicit proxy URL.
 fn client_builder(timeout_secs: u64, proxy: &str) -> reqwest::ClientBuilder {
     let mut builder = Client::builder()
+        .use_preconfigured_tls(rustls_config())
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(timeout_secs.clamp(5, 300)))
         .connect_timeout(Duration::from_secs(10));

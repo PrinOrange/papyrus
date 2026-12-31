@@ -51,7 +51,7 @@ rusqlite_migration = "1"
 
 # ingestion
 feed-rs = "2"
-reqwest = { version = "0.12", features = ["gzip", "brotli", "json"] }
+reqwest.workspace = true
 tokio = { version = "1", features = ["full"] }
 scraper = "0.21"
 ego-tree = "0.9"  # scraper's DOM tree type — walked directly for text extraction

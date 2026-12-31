@@ -11,7 +11,12 @@ serde_json = { version = "1" }
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 rusqlite_migration = "1"
 feed-rs = "2"
-reqwest = { version = "0.12", features = ["gzip", "brotli", "json"] }
+# TLS is provided explicitly (rustls + aws-lc-rs with post-quantum X25519MLKEM768
+# enabled) in `fetch.rs`; the default native-tls stack cannot negotiate the
+# hybrid post-quantum key exchange some servers now require.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "brotli", "json", "http2", "system-proxy", "charset"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+webpki-roots = "1"
 tokio = { version = "1", features = ["full"] }
 scraper = "0.21"
 ego-tree = "0.9"
