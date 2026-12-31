@@ -9,6 +9,7 @@ import { withUndo, reportError } from "../toast";
 import { isMac, modCombo } from "../lib/platform";
 import { tagColor, TAG_PALETTE } from "../lib/tagColors";
 import { feedSiteUrl } from "../lib/feedUrl";
+import { sortFeedsForSidebar } from "../lib/feedSort";
 import type { ArticleQuery, Feed, Folder, Tag } from "../types";
 import Icon, { type IconName } from "./Icon";
 import ContextMenu, { type MenuEntry } from "./ContextMenu";
@@ -203,15 +204,16 @@ export default function Sidebar({
 
   // Sort subscriptions and folders by name using the active UI language's
   // collation (locale-aware: pinyin order for Chinese, etc.) instead of the
-  // backend's ASCII-only SQLite NOCASE / creation order.
+  // backend's ASCII-only SQLite NOCASE / creation order. Feeds with unread
+  // articles float to the top of each group, ordered by unread count; feeds
+  // with nothing unread follow, sorted by name.
   const collator = useMemo(
     () =>
       new Intl.Collator(i18n.language, { sensitivity: "base", numeric: true }),
     [i18n.language],
   );
   const allFeeds = useMemo(
-    () =>
-      [...(feeds.data ?? [])].sort((a, b) => collator.compare(a.title, b.title)),
+    () => sortFeedsForSidebar(feeds.data ?? [], collator),
     [feeds.data, collator],
   );
   const allFolders = useMemo(
@@ -514,6 +516,51 @@ export default function Sidebar({
     persistTagOrder(next);
   };
 
+  // Selecting a subscription also opens its first unread article in the
+  // reader, falling back to the feed's first article when everything is read.
+  // A sequence guard discards a stale lookup if the user clicks elsewhere
+  // before it resolves or has already opened another article.
+  const feedOpenSeq = useRef(0);
+  const selectFeed = (f: Feed) => {
+    select({ kind: "feed", value: f.id }, f.title);
+    const seq = ++feedOpenSeq.current;
+    const query = { kind: "feed" as const, value: f.id };
+    void (async () => {
+      try {
+        let list = await api.listArticles(
+          query,
+          true,
+          null,
+          useUi.getState().sortOldest,
+          1,
+          0,
+        );
+        if (list.length === 0) {
+          list = await api.listArticles(
+            query,
+            false,
+            null,
+            useUi.getState().sortOldest,
+            1,
+            0,
+          );
+        }
+        if (seq !== feedOpenSeq.current) return;
+        const st = useUi.getState();
+        if (
+          st.query.kind === "feed" &&
+          st.query.value === f.id &&
+          st.selectedArticleId == null &&
+          list[0]
+        ) {
+          st.openArticle(list[0].id);
+        }
+      } catch {
+        // Leave the reader empty if the lookup fails.
+      }
+    })();
+  };
+
   // ── feed row ──
   const feedRow = (f: Feed) => (
     <div
@@ -531,12 +578,12 @@ export default function Sidebar({
         setDragId(null);
         setDropFolder(null);
       }}
-      onClick={() => select({ kind: "feed", value: f.id }, f.title)}
+      onClick={() => selectFeed(f)}
       onDoubleClick={() => {
         const site = feedSiteUrl(f);
         if (site) openUrl(site).catch((e) => reportError(e));
       }}
-      onKeyDown={onActivate(() => select({ kind: "feed", value: f.id }, f.title))}
+      onKeyDown={onActivate(() => selectFeed(f))}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenu({ x: e.clientX, y: e.clientY, kind: "feed", feed: f });

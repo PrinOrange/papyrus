@@ -15,7 +15,13 @@
     "justNow": "刚刚",
     "relMinutes": "{{count}} 分钟",
     "relHours": "{{count}} 小时",
-    "relDays": "{{count}} 天"
+    "relDays": "{{count}} 天",
+    "intervalUnderMinute": "不到 1 分钟",
+    "intervalMinutes": "{{count}} 分钟",
+    "intervalHours": "{{count}} 小时",
+    "intervalDays": "{{count}} 天",
+    "intervalMonths": "{{count}} 个月",
+    "intervalYears": "{{count}} 年"
   },
   "crash": {
     "title": "出了点问题",
@@ -142,7 +148,8 @@
     "markAllRead": "全部标为已读 (⇧A)",
     "markRead": "标为已读",
     "emptyState": "这里没有文章了 — 享受一下空白",
-    "loadError": "文章加载失败"
+    "loadError": "文章加载失败",
+    "avgInterval": "平均更新间隔 {{interval}}"
   },
   "commandPalette": {
     "actionMarkAllRead": "将当前列表全部标为已读",

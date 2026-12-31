@@ -89,6 +89,23 @@ export function relTime(iso: string | null): string {
   });
 }
 
+/** Human-readable average interval between posts, from a duration in seconds
+ *  ("3 小时", "2.5 天", "4 天", …). Empty string for non-positive input. */
+export function intervalText(secs: number): string {
+  if (!Number.isFinite(secs) || secs <= 0) return "";
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const mins = secs / 60;
+  if (mins < 1) return i18n.t("common.intervalUnderMinute");
+  if (mins < 60) return i18n.t("common.intervalMinutes", { count: Math.round(mins) });
+  const hours = mins / 60;
+  if (hours < 24) return i18n.t("common.intervalHours", { count: round1(hours) });
+  const days = hours / 24;
+  if (days < 30) return i18n.t("common.intervalDays", { count: round1(days) });
+  const months = days / 30;
+  if (months < 12) return i18n.t("common.intervalMonths", { count: round1(months) });
+  return i18n.t("common.intervalYears", { count: round1(days / 365) });
+}
+
 /** Long-form publication date for the reader byline. */
 export function fullDate(iso: string | null): string {
   if (!iso) return "";

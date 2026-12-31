@@ -71,6 +71,9 @@ export interface Feed {
   /** When the feed's newest article was published (RFC 3339 UTC), or null
    *  while the feed has no articles. */
   latestArticleAt: string | null;
+  /** Mean interval between consecutive article publish times, in seconds
+   *  (`(newest − oldest) / (N − 1)`); null with fewer than two articles. */
+  averageIntervalSecs: number | null;
 }
 
 export interface Enclosure {

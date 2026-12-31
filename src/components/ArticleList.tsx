@@ -8,7 +8,7 @@ import { useUi } from "../store";
 import { useArticleActions } from "../hooks/articleActions";
 import { listTranslationKey, useListTranslation } from "../listTranslation";
 import { resolveRowTranslation } from "../lib/rowTranslation";
-import { relTime } from "../lib/feedMeta";
+import { relTime, intervalText } from "../lib/feedMeta";
 import { isMac, modCombo } from "../lib/platform";
 import { reportError, toast } from "../toast";
 import { clampToViewport } from "../lib/viewport";
@@ -86,6 +86,7 @@ export default function ArticleList({ onToast }: Props) {
     retry: false,
   });
   const latestArticleAt = storedLatest ?? feedLatest.data ?? null;
+  const avgInterval = activeFeed?.averageIntervalSecs ?? null;
 
   const [menu, setMenu] = useState<{
     x: number;
@@ -512,9 +513,12 @@ export default function ArticleList({ onToast }: Props) {
             </span>
           </span>
         </h1>
-        {latestArticleAt && (
+        {(latestArticleAt || (avgInterval != null && avgInterval > 0)) && (
           <div className="list-latest">
-            {t("articleList.latestArticle", { time: relTime(latestArticleAt) })}
+            {latestArticleAt && t("articleList.latestArticle", { time: relTime(latestArticleAt) })}
+            {latestArticleAt && avgInterval != null && avgInterval > 0 && " · "}
+            {avgInterval != null && avgInterval > 0 &&
+              t("articleList.avgInterval", { interval: intervalText(avgInterval) })}
           </div>
         )}
         <div className="list-meta">

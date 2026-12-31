@@ -15,7 +15,13 @@
     "justNow": "たった今",
     "relMinutes": "{{count}}分",
     "relHours": "{{count}}時間",
-    "relDays": "{{count}}日"
+    "relDays": "{{count}}日",
+    "intervalUnderMinute": "1分未満",
+    "intervalMinutes": "{{count}}分",
+    "intervalHours": "{{count}}時間",
+    "intervalDays": "{{count}}日",
+    "intervalMonths": "{{count}}か月",
+    "intervalYears": "{{count}}年"
   },
   "crash": {
     "title": "問題が発生しました",
@@ -142,7 +148,8 @@
     "markAllRead": "すべて既読にする (⇧A)",
     "markRead": "既読にする",
     "emptyState": "記事はありません — ひと息どうぞ",
-    "loadError": "記事を読み込めませんでした"
+    "loadError": "記事を読み込めませんでした",
+    "avgInterval": "平均更新間隔 {{interval}}"
   },
   "commandPalette": {
     "actionMarkAllRead": "現在のリストをすべて既読にする",

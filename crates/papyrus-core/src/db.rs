@@ -565,6 +565,12 @@ pub fn list_feeds(conn: &Connection) -> AppResult<Vec<Feed>> {
                 f.refresh_interval_min, f.auto_translate, f.open_mode,
                 (SELECT strftime('%Y-%m-%dT%H:%M:%SZ',
                                  MAX(COALESCE(datetime(a.published_at), datetime(a.fetched_at))))
+                   FROM articles a WHERE a.feed_id = f.id),
+                (SELECT CASE WHEN COUNT(COALESCE(datetime(a.published_at), datetime(a.fetched_at))) > 1
+                    THEN CAST((julianday(MAX(COALESCE(datetime(a.published_at), datetime(a.fetched_at)))) -
+                               julianday(MIN(COALESCE(datetime(a.published_at), datetime(a.fetched_at)))))
+                              * 86400.0 / (COUNT(COALESCE(datetime(a.published_at), datetime(a.fetched_at))) - 1) AS INTEGER)
+                 END
                    FROM articles a WHERE a.feed_id = f.id)
          FROM feeds f ORDER BY f.title COLLATE NOCASE",
     )?;
@@ -586,6 +592,7 @@ pub fn list_feeds(conn: &Connection) -> AppResult<Vec<Feed>> {
                 auto_translate: r.get::<_, i64>(12)? != 0,
                 open_mode: r.get(13)?,
                 latest_article_at: r.get(14)?,
+                average_interval_secs: r.get(15)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -599,6 +606,22 @@ pub fn feed_latest_article_at(conn: &Connection, feed_id: i64) -> AppResult<Opti
     Ok(conn.query_row(
         "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',
                          MAX(COALESCE(datetime(published_at), datetime(fetched_at))))
+         FROM articles WHERE feed_id = ?1",
+        params![feed_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Mean interval between consecutive article publish times for a feed, in
+/// seconds: `(newest − oldest) / (N − 1)` over its stored articles. `None`
+/// when the feed has fewer than two dated articles.
+pub fn feed_average_interval_secs(conn: &Connection, feed_id: i64) -> AppResult<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT CASE WHEN COUNT(COALESCE(datetime(published_at), datetime(fetched_at))) > 1
+            THEN CAST((julianday(MAX(COALESCE(datetime(published_at), datetime(fetched_at)))) -
+                       julianday(MIN(COALESCE(datetime(published_at), datetime(fetched_at)))))
+                      * 86400.0 / (COUNT(COALESCE(datetime(published_at), datetime(fetched_at))) - 1) AS INTEGER)
+         END
          FROM articles WHERE feed_id = ?1",
         params![feed_id],
         |r| r.get(0),
@@ -3394,6 +3417,45 @@ mod tests {
         assert_eq!(
             find().latest_article_at.as_deref(),
             Some("2024-03-01T12:30:00Z")
+        );
+    }
+
+    #[test]
+    fn list_feeds_reports_average_article_interval() {
+        let (conn, _fixture) = test_db();
+        let feed_id = insert_feed(
+            &conn,
+            "https://example.com/second.xml",
+            None,
+            "Second Feed",
+            None,
+            SourceType::Rss,
+            None,
+        )
+        .unwrap();
+        let find = || {
+            list_feeds(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|f| f.id == feed_id)
+                .unwrap()
+        };
+        assert_eq!(find().average_interval_secs, None, "empty feed");
+
+        insert_read_article_published(&conn, feed_id, "one", "2024-01-01T00:00:00+00:00");
+        assert_eq!(
+            find().average_interval_secs,
+            None,
+            "a single article has no interval"
+        );
+
+        // Three articles spanning 10 days: (t3 - t1) / (3 - 1) = 5 days.
+        insert_read_article_published(&conn, feed_id, "two", "2024-01-03T00:00:00+00:00");
+        insert_read_article_published(&conn, feed_id, "three", "2024-01-11T00:00:00+00:00");
+        assert_eq!(find().average_interval_secs, Some(5 * 86_400));
+        assert_eq!(
+            feed_average_interval_secs(&conn, feed_id).unwrap(),
+            Some(5 * 86_400)
         );
     }
 

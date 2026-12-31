@@ -70,6 +70,10 @@ pub struct Feed {
     /// When the feed's newest article was published (RFC 3339 UTC), using the
     /// fetch time for dateless entries; `None` while the feed has no articles.
     pub latest_article_at: Option<String>,
+    /// Mean interval between consecutive article publish times, in seconds
+    /// (`(newest - oldest) / (N - 1)` across the feed's stored articles).
+    /// `None` when the feed has fewer than two dated articles.
+    pub average_interval_secs: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

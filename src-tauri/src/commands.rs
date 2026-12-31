@@ -197,6 +197,7 @@ pub async fn add_feed(
     // regardless of how filter rules pre-set article state.
     let unread = db::count_feed_unread(&conn, feed_id)?;
     let latest_article_at = db::feed_latest_article_at(&conn, feed_id).ok().flatten();
+    let average_interval_secs = db::feed_average_interval_secs(&conn, feed_id).ok().flatten();
     drop(conn);
 
     Ok(Feed {
@@ -215,6 +216,7 @@ pub async fn add_feed(
         auto_translate: false,
         open_mode: None,
         latest_article_at,
+        average_interval_secs,
     })
 }
 
@@ -1694,6 +1696,7 @@ pub async fn add_newsletter_source(
     let _ = db::touch_feed(&conn, feed_id);
     let last_fetched_at = db::feed_last_fetched(&conn, feed_id).ok().flatten();
     let latest_article_at = db::feed_latest_article_at(&conn, feed_id).ok().flatten();
+    let average_interval_secs = db::feed_average_interval_secs(&conn, feed_id).ok().flatten();
     drop(conn);
 
     Ok(Feed {
@@ -1712,6 +1715,7 @@ pub async fn add_newsletter_source(
         auto_translate: false,
         open_mode: None,
         latest_article_at,
+        average_interval_secs,
     })
 }
 
