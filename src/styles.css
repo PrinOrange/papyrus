@@ -904,6 +904,10 @@ button { font-family: inherit; }
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Allow the 1fr grid column to shrink below its content's min-content width
+     (e.g. a long URL in the webview bar), so the right-side button never
+     overflows past the window edge. */
+  min-width: 0;
   position: relative;
 }
 
@@ -953,6 +957,7 @@ button { font-family: inherit; }
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 .reader-webview-bar {
   display: flex;
@@ -964,6 +969,7 @@ button { font-family: inherit; }
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
+  min-width: 0;
 }
 .reader-webview-url {
   flex: 1;
@@ -980,6 +986,7 @@ button { font-family: inherit; }
   cursor: pointer;
   font-size: 12px;
   padding: 0;
+  white-space: nowrap;
 }
 .reader-webview-open:hover {
   text-decoration: underline;
