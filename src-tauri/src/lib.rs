@@ -241,6 +241,17 @@ pub fn run() {
             });
             Ok(())
         })
+        // Closing the main window hides it instead of destroying it: the app
+        // stays resident in the tray (refreshing feeds in the background) until
+        // the tray's Quit item calls `app.exit(0)`.
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::list_folders,
             commands::create_folder,
@@ -321,6 +332,24 @@ pub fn run() {
             page_view::set_page_view_visible,
             page_view::close_page_view,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Papyrus");
+        .build(tauri::generate_context!())
+        .expect("error while building Papyrus")
+        .run(|app, event| {
+            // macOS: clicking the Dock icon while the window is hidden should
+            // bring it back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows, ..
+            } = event
+            {
+                if !has_visible_windows {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
