@@ -566,14 +566,6 @@ pub async fn save_extracted_fulltext(
     Ok(sanitized)
 }
 
-/// Sanitize an HTML fragment with the same allowlist used for stored articles.
-/// The frontend runs feed-provided content through webxtract for display and
-/// sends the result here so it is sanitized before rendering.
-#[tauri::command]
-pub fn sanitize_html(html: String, base_url: Option<String>) -> String {
-    sanitize::sanitize(&html, base_url.as_deref())
-}
-
 // ─────────────────────────── image download ───────────────────────────
 
 /// A mainstream browser User-Agent. Some image hosts gate on it in addition to

@@ -9,7 +9,7 @@ import { usePlayer } from "../player";
 import { useTranslationJobs } from "../translation";
 import { useArticleActions } from "../hooks/articleActions";
 import { renderMarkdown } from "../lib/markdown";
-import { extractFulltext, cleanRssContent } from "../lib/extract";
+import { extractFulltext } from "../lib/extract";
 import { imageDataUrl } from "../lib/imageBytes";
 import { fullDate } from "../lib/feedMeta";
 import { feedSiteUrl as feedWebsiteUrl } from "../lib/feedUrl";
@@ -244,22 +244,6 @@ export default function Reader({ onToast }: Props) {
   });
   const a: ArticleDetail | undefined = article.data;
 
-  // Feed-provided content is also run through webxtract before display, so the
-  // reader shows a cleaned body instead of whatever markup the feed shipped.
-  // The stored (already-sanitized) HTML renders until the cleaned version
-  // resolves and remains the fallback if extraction fails; the query cache
-  // keeps each article's result for the session.
-  const rssBody = useQuery({
-    queryKey: ["rss-content", a?.id, a?.contentHtml, a?.url],
-    queryFn: () => cleanRssContent(a!.contentHtml!, a!.url),
-    enabled: !!a?.contentHtml && !(showExtracted && !!a?.extractedHtml),
-    staleTime: Infinity,
-    retry: false,
-  });
-  const rssHtml = a?.contentHtml
-    ? rssBody.data ?? a.contentHtml
-    : a?.contentHtml;
-
   // Feed list, so the article's source feed can be checked for its per-feed
   // auto-translate flag. Shared cache key with the sidebar — no extra fetch.
   const feeds = useQuery({ queryKey: ["feeds"], queryFn: api.listFeeds });
@@ -284,10 +268,10 @@ export default function Reader({ onToast }: Props) {
   );
 
   const readMinutes = useMemo(() => {
-    return estimateReadMinutes(bodyPlainText(a?.extractedHtml || rssHtml || ""));
+    return estimateReadMinutes(bodyPlainText(a?.extractedHtml || a?.contentHtml || ""));
     // Recompute when the body changes — including after full-text extraction
     // replaces the short feed snippet, which keeps the same article id.
-  }, [a?.extractedHtml, rssHtml]);
+  }, [a?.extractedHtml, a?.contentHtml]);
 
   // Reset scroll + extraction view on article change.
   useEffect(() => {
@@ -453,7 +437,7 @@ export default function Reader({ onToast }: Props) {
       timers.forEach(window.clearTimeout);
       watched.forEach((img) => img.removeEventListener("error", onError));
     };
-  }, [a?.id, a?.url, showExtracted, a?.extractedHtml, rssHtml, showTranslation, a?.translatedHtml]);
+  }, [a?.id, a?.url, showExtracted, a?.extractedHtml, a?.contentHtml, showTranslation, a?.translatedHtml]);
 
   // Same proactive proxy for the reader hero. These hosts need a Referer that
   // only the Rust fetch path can provide; waiting for `onError` leaves a broken
@@ -538,7 +522,7 @@ export default function Reader({ onToast }: Props) {
   const hasExtracted = !!a?.extractedHtml;
   const canTranslate = !!(a?.extractedHtml || a?.contentHtml);
   const baseBody =
-    (showExtracted && a?.extractedHtml ? a.extractedHtml : rssHtml) || "";
+    (showExtracted && a?.extractedHtml ? a.extractedHtml : a?.contentHtml) || "";
   const jobForTarget = job && job.lang === targetLang ? job : undefined;
   const translating = jobForTarget?.status === "translating";
   const cachedValid = !!a?.translatedHtml && a.translatedLang === targetLang;
@@ -694,7 +678,7 @@ export default function Reader({ onToast }: Props) {
   useEffect(() => {
     const timer = window.setTimeout(markReadIfAtFoot, 400);
     return () => window.clearTimeout(timer);
-  }, [markReadIfAtFoot, showExtracted, a?.extractedHtml, rssHtml]);
+  }, [markReadIfAtFoot, showExtracted, a?.extractedHtml, a?.contentHtml]);
 
 
   const copyLink = () => {

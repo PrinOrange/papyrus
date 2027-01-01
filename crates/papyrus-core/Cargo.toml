@@ -1,6 +1,6 @@
 [package]
 name = "papyrus-core"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 description = "Papyrus's UI-free core: SQLite data layer, feed ingestion, and content sanitization."
 

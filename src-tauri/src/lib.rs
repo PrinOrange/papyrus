@@ -267,7 +267,6 @@ pub fn run() {
             commands::smart_counts,
             commands::fetch_extraction_page,
             commands::save_extracted_fulltext,
-            commands::sanitize_html,
             commands::fetch_image,
             commands::save_image,
             commands::import_opml,

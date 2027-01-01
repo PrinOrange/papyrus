@@ -61,31 +61,3 @@ export async function extractFulltext(articleId: number): Promise<string> {
     baseUrl: page.url,
   });
 }
-
-/**
- * Run feed-provided article HTML (the RSS/Atom content) through webxtract and
- * sanitize the result with the backend allowlist. Never throws: if webxtract
- * is unavailable, rejects the input, or yields nothing, the original HTML is
- * returned so the reader still has a body to show.
- */
-export async function cleanRssContent(
-  html: string,
-  url?: string | null,
-): Promise<string> {
-  try {
-    const webxtract = await loadWebxtract();
-    const result = await webxtract.extract(html, {
-      url: url ?? null,
-      formats: ["html"],
-    });
-    const cleaned = (result.html ?? "").trim();
-    if (!cleaned) return html;
-    const sanitized = await invoke<string>("sanitize_html", {
-      html: cleaned,
-      baseUrl: url ?? null,
-    });
-    return sanitized.trim() ? sanitized : html;
-  } catch {
-    return html;
-  }
-}
